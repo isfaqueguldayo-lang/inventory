@@ -1,0 +1,696 @@
+"use server";
+
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/rbac";
+import { writeAuditLog } from "@/lib/audit";
+import { revalidatePath } from "next/cache";
+import { paginateQuery } from "@/lib/pagination";
+import {
+    addWarehouseStock,
+    deductWarehouseStock,
+    WarehouseStockError,
+} from "@/lib/warehouse-stock";
+
+const orderItemSchema = z.object({
+    productId: z.string(),
+    quantity: z.number().int().min(1),
+});
+
+const orderSchema = z.object({
+    customerId: z.string().optional(),
+    items: z.array(orderItemSchema).min(1),
+    taxAmount: z.number().min(0).default(0),
+    discountAmount: z.number().min(0).default(0),
+    amountPaid: z.number().min(0).default(0),
+    // Accepted only so existing forms keep compiling. It is IGNORED: the
+    // server recalculates the total from real product prices.
+    totalAmount: z.number().optional(),
+});
+
+// Errors that are safe to show to the user. Anything else becomes a generic
+// message so database internals never leak.
+class UserError extends Error {}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
+
+type OrderWithDetails = Prisma.OrderGetPayload<{
+    include: { customer: true; items: { include: { product: true } } };
+}>;
+type OrderDetailItem = OrderWithDetails["items"][number];
+type SerializedOrder = Omit<
+    OrderWithDetails,
+    "totalAmount" | "paidAmount" | "remainingBalance" | "taxAmount" | "discountAmount" | "items"
+> & {
+    totalAmount: number;
+    paidAmount: number;
+    remainingBalance: number;
+    taxAmount: number;
+    discountAmount: number;
+    items: Array<Omit<OrderDetailItem, "unitPrice" | "purchasePrice" | "totalPrice" | "profitAmount" | "product"> & {
+        unitPrice: number;
+        purchasePrice: number;
+        totalPrice: number;
+        profitAmount: number;
+        product: (Omit<NonNullable<OrderDetailItem["product"]>, "purchasePrice" | "sellingPrice"> & {
+            purchasePrice: number;
+            sellingPrice: number;
+        }) | null;
+    }>;
+};
+
+function isTransientDbError(error: unknown): boolean {
+    if (!error || typeof error !== "object") return false;
+    const code = (error as { code?: string }).code;
+    // P2028: Transaction API error (cold-start / pooler timeout before commit)
+    // P1001 / P1017: DB unreachable / server closed connection on wake-up
+    return code === "P2028" || code === "P1001" || code === "P1017";
+}
+
+// Allowed status moves. completed / cancelled are final.
+const TRANSITIONS: Record<string, string[]> = {
+    pending: ["processing", "completed", "cancelled"],
+    processing: ["completed", "cancelled"],
+    completed: [],
+    cancelled: [],
+};
+
+// Prisma returns Decimal instances for @db.Decimal fields. These can't be
+// passed from a Server Action straight into a Client Component, so every
+// order (and nested items/products) is converted to plain numbers here.
+function serializeOrder(order: OrderWithDetails): SerializedOrder {
+    return {
+        ...order,
+        totalAmount: Number(order.totalAmount),
+        paidAmount: Number(order.paidAmount),
+        remainingBalance: Number(order.remainingBalance),
+        taxAmount: Number(order.taxAmount),
+        discountAmount: Number(order.discountAmount),
+        items: order.items.map((item) => ({
+            ...item,
+            unitPrice: Number(item.unitPrice),
+            purchasePrice: Number(item.purchasePrice),
+            totalPrice: Number(item.totalPrice),
+            profitAmount: Number(item.profitAmount),
+            product: item.product
+                ? {
+                    ...item.product,
+                    purchasePrice: Number(item.product.purchasePrice),
+                    sellingPrice: Number(item.product.sellingPrice),
+                }
+                : item.product,
+        })),
+    };
+}
+
+export async function getOrders() {
+    try {
+        await requirePermission("orders.view");
+
+        const orders = await prisma.order.findMany({
+            include: {
+                customer: true,
+                items: {
+                    include: {
+                        product: true,
+                    },
+                },
+            },
+            orderBy: {
+                createdAt: "desc",
+            },
+            take: 200, // newest 200 only: loading every order ever made makes the page crawl
+        });
+
+        return orders.map(serializeOrder);
+    } catch (error) {
+        console.error("Error fetching orders:", error);
+        throw new Error("Failed to fetch orders");
+    }
+}
+
+export async function getOrdersPage(input: { page: number; search?: string }) {
+    try {
+        await requirePermission("orders.view");
+
+        const pageSize = 20;
+        const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
+        const where = search
+            ? {
+                OR: [
+                    { orderNumber: { contains: search, mode: "insensitive" as const } },
+                    { customer: { is: { name: { contains: search, mode: "insensitive" as const } } } },
+                ],
+            }
+            : {};
+
+        const pageResult = await paginateQuery({
+            page: input.page,
+            pageSize,
+            count: () => prisma.order.count({ where }),
+            fetchPage: (skip) => prisma.order.findMany({
+                where,
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                skip,
+                take: pageSize,
+                select: {
+                    id: true,
+                    orderNumber: true,
+                    customerId: true,
+                    totalAmount: true,
+                    paidAmount: true,
+                    remainingBalance: true,
+                    taxAmount: true,
+                    discountAmount: true,
+                    status: true,
+                    orderDate: true,
+                    createdAt: true,
+                    customer: { select: { id: true, name: true } },
+                    items: {
+                        select: {
+                            id: true,
+                            quantity: true,
+                            unitPrice: true,
+                            totalPrice: true,
+                            profitAmount: true,
+                            product: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    sku: true,
+                                    purchasePrice: true,
+                                    sellingPrice: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            }),
+        });
+
+        return {
+            orders: pageResult.items.map((order) => ({
+                ...order,
+                totalAmount: Number(order.totalAmount),
+                paidAmount: Number(order.paidAmount),
+                remainingBalance: Number(order.remainingBalance),
+                taxAmount: Number(order.taxAmount ?? 0),
+                discountAmount: Number(order.discountAmount ?? 0),
+                status: order.status ?? "pending",
+                items: order.items.map((item) => ({
+                    ...item,
+                    unitPrice: Number(item.unitPrice),
+                    totalPrice: Number(item.totalPrice),
+                    profitAmount: Number(item.profitAmount),
+                    product: {
+                        ...item.product,
+                        purchasePrice: Number(item.product.purchasePrice),
+                        sellingPrice: Number(item.product.sellingPrice),
+                    },
+                })),
+            })),
+            totalCount: pageResult.totalCount,
+            page: pageResult.page,
+            pageCount: pageResult.pageCount,
+            pageSize: pageResult.pageSize,
+        };
+    } catch (error) {
+        console.error("Error fetching paginated orders:", error);
+        throw new Error("Failed to fetch orders");
+    }
+}
+
+export async function getOrder(id: string) {
+    try {
+        await requirePermission("orders.view");
+
+        const order = await prisma.order.findUnique({
+            where: { id },
+            include: {
+                customer: true,
+                items: {
+                    include: {
+                        product: true,
+                    },
+                },
+            },
+        });
+
+        if (!order) {
+            throw new Error("Order not found");
+        }
+
+        return serializeOrder(order);
+    } catch (error) {
+        console.error("Error fetching order:", error);
+        throw new Error("Failed to fetch order");
+    }
+}
+
+export async function createOrder(data: z.infer<typeof orderSchema>) {
+    try {
+        const user = await requirePermission("orders.create");
+        const validated = orderSchema.parse(data);
+
+        // Same product listed twice -> one line
+        const qtyByProduct = new Map<string, number>();
+        for (const item of validated.items) {
+            qtyByProduct.set(
+                item.productId,
+                (qtyByProduct.get(item.productId) ?? 0) + item.quantity
+            );
+        }
+
+        const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+        const runCreateTransaction = () =>
+            prisma.$transaction(async (tx) => {
+                const products = await tx.product.findMany({
+                    where: { id: { in: [...qtyByProduct.keys()] } },
+                });
+                const productMap = new Map(products.map((p) => [p.id, p]));
+
+                let subtotal = 0;
+                const lines: {
+                    productId: string;
+                    name: string;
+                    quantity: number;
+                    unitPrice: number;
+                    purchasePrice: number;
+                    profitAmount: number;
+                    totalPrice: number;
+                }[] = [];
+
+                for (const [productId, quantity] of qtyByProduct) {
+                    const product = productMap.get(productId);
+                    if (!product) {
+                        throw new UserError("One of the products no longer exists");
+                    }
+                    if (product.isActive === false) {
+                        throw new UserError(`Product ${product.name} is inactive`);
+                    }
+                    const unitPrice = Number(product.sellingPrice);
+                    const purchasePrice = Number(product.purchasePrice);
+                    const totalPrice = round2(unitPrice * quantity);
+                    const profitAmount = round2((unitPrice - purchasePrice) * quantity);
+                    subtotal += totalPrice;
+                    lines.push({
+                        productId,
+                        name: product.name,
+                        quantity,
+                        unitPrice,
+                        purchasePrice,
+                        profitAmount,
+                        totalPrice,
+                    });
+                }
+
+                subtotal = round2(subtotal);
+                const taxAmount = round2(validated.taxAmount);
+                const discountAmount = round2(validated.discountAmount);
+                const amountPaid = round2(validated.amountPaid);
+
+                if (discountAmount > subtotal) {
+                    throw new UserError("Discount cannot be more than the order subtotal");
+                }
+
+                // Total is computed here, never taken from the browser.
+                const totalAmount = round2(
+                    subtotal - discountAmount + taxAmount
+                );
+                if (amountPaid > totalAmount) {
+                    throw new UserError("Amount paid cannot exceed the order total");
+                }
+                const remainingBalance = round2(totalAmount - amountPaid);
+                if (remainingBalance > 0 && !validated.customerId) {
+                    throw new UserError("Select a customer for an order with an unpaid balance");
+                }
+                if (
+                    validated.customerId &&
+                    !(await tx.customer.findUnique({
+                        where: { id: validated.customerId },
+                        select: { id: true },
+                    }))
+                ) {
+                    throw new UserError("Selected customer no longer exists");
+                }
+
+                const createdOrder = await tx.order.create({
+                    data: {
+                        orderNumber,
+                        customerId: validated.customerId || undefined,
+                        totalAmount,
+                        paidAmount: amountPaid,
+                        remainingBalance,
+                        taxAmount,
+                        discountAmount,
+                        status: "pending",
+                        items: {
+                            create: lines.map((l) => ({
+                                productId: l.productId,
+                                quantity: l.quantity,
+                                unitPrice: l.unitPrice,
+                                purchasePrice: l.purchasePrice,
+                                profitAmount: l.profitAmount,
+                                totalPrice: l.totalPrice,
+                            })),
+                        },
+                        payments: amountPaid > 0
+                            ? { create: [{ amount: amountPaid, notes: "Payment at order creation" }] }
+                            : undefined,
+                    },
+                    include: {
+                        customer: true,
+                        items: { include: { product: true } },
+                    },
+                });
+
+                const stockMovements: {
+                    productId: string;
+                    warehouseId: string | null;
+                    quantity: number;
+                    transactionType: string;
+                    referenceId: string;
+                    referenceType: string;
+                    notes: string;
+                }[] = [];
+                for (const line of lines) {
+                    const product = productMap.get(line.productId);
+                    if (!product) throw new UserError(`Product ${line.name} no longer exists`);
+                    const result = await tx.product.updateMany({
+                        where: { id: line.productId, stockQuantity: { gte: line.quantity } },
+                        data: { stockQuantity: { decrement: line.quantity } },
+                    });
+                    if (result.count === 0) {
+                        throw new UserError(`Insufficient stock for product ${line.name}`);
+                    }
+                    let allocations: Awaited<ReturnType<typeof deductWarehouseStock>>;
+                    try {
+                        allocations = await deductWarehouseStock(
+                            tx,
+                            line.productId,
+                            line.quantity,
+                            product.warehouseId,
+                            product.stockQuantity ?? 0
+                        );
+                    } catch (error) {
+                        if (error instanceof WarehouseStockError) {
+                            throw new UserError(`${error.message} (${line.name})`);
+                        }
+                        throw error;
+                    }
+                    for (const allocation of allocations) {
+                        stockMovements.push({
+                            productId: line.productId,
+                            warehouseId: allocation.warehouseId,
+                            quantity: -allocation.quantity,
+                            transactionType: "stock_out",
+                            referenceId: createdOrder.id,
+                            referenceType: "order",
+                            notes: `Stock deducted for order ${orderNumber}`,
+                        });
+                    }
+                }
+
+                if (stockMovements.length) {
+                    await tx.inventoryTransaction.createMany({ data: stockMovements });
+                }
+
+                await writeAuditLog(tx, {
+                    userId: user.id,
+                    action: "order.create",
+                    entityType: "order",
+                    entityId: createdOrder.id,
+                    newData: { orderNumber, totalAmount, items: lines.length },
+                });
+
+                return createdOrder;
+            }, TX_OPTIONS);
+
+        // Retry once if Neon serverless DB wakes up mid-transaction
+        // (P2028/P1001/P1017). Before retrying, check whether the first
+        // transaction committed and only the acknowledgement timed out.
+        let order;
+        try {
+            order = await runCreateTransaction();
+        } catch (err) {
+            if (!isTransientDbError(err)) throw err;
+            const existing = await prisma.order.findUnique({
+                where: { orderNumber },
+                include: { customer: true, items: { include: { product: true } } },
+            });
+            if (existing) {
+                order = existing;
+            } else {
+                order = await runCreateTransaction();
+            }
+        }
+
+        revalidatePath("/dashboard/orders");
+        revalidatePath("/dashboard/products");
+        revalidatePath("/dashboard/inventory");
+        revalidatePath("/dashboard");
+        revalidatePath("/dashboard/outstanding");
+        revalidatePath("/dashboard/profit");
+
+        return { ok: true as const, order: serializeOrder(order) };
+    } catch (error) {
+        console.error("Error creating order:", error);
+        // Returned (not thrown): in production Next.js hides the message of
+        // thrown server-action errors, so the cashier never saw WHY it failed.
+        let message = "Failed to create order";
+        if (error instanceof UserError) message = error.message;
+        else if (isTransientDbError(error))
+            message = "Database connection timed out. Please try again.";
+        else if (error instanceof Error && error.message === "Unauthorized")
+            message = "Session expired. Please log in again.";
+        else if (error instanceof Error && error.message === "Forbidden")
+            message = "You do not have permission to create orders.";
+        else if (error instanceof z.ZodError)
+            message = error.issues[0]?.message ?? "Invalid order data";
+        return { ok: false as const, error: message };
+    }
+}
+
+export async function recordOrderPayment(
+    orderId: string,
+    amount: number,
+    options: { paymentMethod?: string; notes?: string } = {}
+) {
+    try {
+        const user = await requirePermission("payments.receive");
+        const parsedAmount = z.number().positive().max(99_999_999.99).parse(amount);
+        const paymentAmount = round2(parsedAmount);
+        const paymentMethod = z.enum(["Cash", "Bank", "JazzCash", "EasyPaisa", "Other"])
+            .parse(options.paymentMethod ?? "Cash");
+        const notes = z.string().trim().max(500).optional().parse(options.notes) || `Payment recorded by ${user.name}`;
+        if (paymentAmount <= 0) throw new UserError("Payment must be greater than zero");
+
+        const customerId = await prisma.$transaction(async (tx) => {
+            const order = await tx.order.findUnique({ where: { id: orderId } });
+            if (!order) throw new UserError("Order not found");
+            if (order.status === "cancelled") {
+                throw new UserError("Cancelled orders cannot receive payments");
+            }
+
+            const balance = Number(order.remainingBalance);
+            if (paymentAmount > balance) {
+                throw new UserError("Payment cannot exceed the remaining balance");
+            }
+
+            const updated = await tx.order.updateMany({
+                where: { id: orderId, remainingBalance: order.remainingBalance },
+                data: {
+                    paidAmount: { increment: paymentAmount },
+                    remainingBalance: { decrement: paymentAmount },
+                },
+            });
+            if (updated.count === 0) {
+                throw new UserError("Order balance changed. Refresh and try again.");
+            }
+
+            const customerPayment = order.customerId
+                ? await tx.customerPayment.create({
+                    data: {
+                        customerId: order.customerId,
+                        amount: paymentAmount,
+                        paymentMethod,
+                        notes,
+                    },
+                })
+                : null;
+
+            await tx.orderPayment.create({
+                data: {
+                    orderId,
+                    customerPaymentId: customerPayment?.id,
+                    amount: paymentAmount,
+                    paymentMethod,
+                    notes,
+                },
+            });
+            await writeAuditLog(tx, {
+                userId: user.id,
+                action: "order.payment",
+                entityType: "order",
+                entityId: orderId,
+                oldData: { remainingBalance: balance },
+                newData: {
+                    paymentAmount,
+                    paymentMethod,
+                    remainingBalance: round2(balance - paymentAmount),
+                },
+            });
+            return order.customerId;
+        });
+
+        if (customerId) revalidatePath(`/dashboard/customers/${customerId}`);
+        revalidatePath("/dashboard/orders");
+        revalidatePath("/dashboard/outstanding");
+        revalidatePath("/dashboard");
+        return { ok: true as const };
+    } catch (error) {
+        console.error("Error recording order payment:", error);
+        const message = error instanceof UserError
+            ? error.message
+            : error instanceof z.ZodError
+                ? error.issues[0]?.message ?? "Invalid payment amount"
+                : "Failed to record order payment";
+        return { ok: false as const, error: message };
+    }
+}
+
+export async function updateOrderStatus(id: string, status: string) {
+    try {
+        if (!(status in TRANSITIONS)) {
+            throw new UserError("Invalid status");
+        }
+
+        // Cancelling gives stock back, so it needs a Manager.
+        const user = await requirePermission(status === "cancelled" ? "orders.cancel" : "orders.progress");
+
+        await prisma.$transaction(async (tx) => {
+            const order = await tx.order.findUnique({
+                where: { id },
+                include: { items: true },
+            });
+            if (!order) {
+                throw new UserError("Order not found");
+            }
+
+            const current = order.status ?? "pending";
+            if (!TRANSITIONS[current]?.includes(status)) {
+                throw new UserError(`Cannot change an order from ${current} to ${status}`);
+            }
+            if (status === "cancelled" && Number(order.paidAmount) > 0) {
+                throw new UserError("Refund the recorded payment before cancelling this order");
+            }
+
+            // Claim the transition atomically (fails if someone else moved it first)
+            const claimed = await tx.order.updateMany({
+                where: { id, status: order.status },
+                data: { status },
+            });
+            if (claimed.count === 0) {
+                throw new UserError("Order was changed by someone else. Refresh and try again.");
+            }
+
+            if (status === "cancelled") {
+                const stockOuts = await tx.inventoryTransaction.findMany({
+                    where: {
+                        referenceId: order.id,
+                        referenceType: "order",
+                        transactionType: "stock_out",
+                    },
+                    select: { productId: true, warehouseId: true, quantity: true },
+                });
+                const stockReturns: {
+                    productId: string;
+                    warehouseId: string | null;
+                    quantity: number;
+                    transactionType: string;
+                    referenceId: string;
+                    referenceType: string;
+                    notes: string;
+                }[] = [];
+                for (const item of order.items) {
+                    const product = await tx.product.findUnique({
+                        where: { id: item.productId },
+                        select: { stockQuantity: true, warehouseId: true },
+                    });
+                    if (!product) throw new UserError("A product on this order no longer exists");
+                    const updated = await tx.product.updateMany({
+                        where: { id: item.productId, stockQuantity: product.stockQuantity },
+                        data: { stockQuantity: (product.stockQuantity ?? 0) + item.quantity },
+                    });
+                    if (updated.count !== 1) throw new UserError("Product stock changed. Refresh and retry.");
+
+                    const itemMovements = stockOuts.filter((movement) => movement.productId === item.productId);
+                    if (itemMovements.length > 0) {
+                        for (const movement of itemMovements) {
+                            const quantityToReturn = Math.abs(movement.quantity);
+                            const warehouseId = movement.warehouseId ?? product.warehouseId;
+                            await addWarehouseStock(tx, item.productId, warehouseId, quantityToReturn);
+                            stockReturns.push({
+                                productId: item.productId,
+                                warehouseId,
+                                quantity: quantityToReturn,
+                                transactionType: "stock_in",
+                                referenceId: order.id,
+                                referenceType: "order_cancel",
+                                notes: `Stock returned: order ${order.orderNumber} cancelled`,
+                            });
+                        }
+                    } else {
+                        await addWarehouseStock(tx, item.productId, product.warehouseId, item.quantity);
+                        stockReturns.push({
+                            productId: item.productId,
+                            warehouseId: product.warehouseId,
+                            quantity: item.quantity,
+                            transactionType: "stock_in",
+                            referenceId: order.id,
+                            referenceType: "order_cancel",
+                            notes: `Stock returned: order ${order.orderNumber} cancelled`,
+                        });
+                    }
+                }
+                if (stockReturns.length > 0) await tx.inventoryTransaction.createMany({ data: stockReturns });
+            }
+
+            await writeAuditLog(tx, {
+                userId: user.id,
+                action: "order.status",
+                entityType: "order",
+                entityId: id,
+                oldData: { status: current },
+                newData: { status },
+            });
+        }, TX_OPTIONS);
+
+        const updated = await prisma.order.findUniqueOrThrow({ where: { id } });
+
+        revalidatePath("/dashboard/orders");
+        revalidatePath("/dashboard/products");
+        revalidatePath("/dashboard/inventory");
+        revalidatePath("/dashboard");
+        revalidatePath("/dashboard/outstanding");
+        revalidatePath("/dashboard/profit");
+
+        return {
+            ...updated,
+            totalAmount: Number(updated.totalAmount),
+            paidAmount: Number(updated.paidAmount),
+            remainingBalance: Number(updated.remainingBalance),
+            taxAmount: Number(updated.taxAmount),
+            discountAmount: Number(updated.discountAmount),
+        };
+    } catch (error) {
+        console.error("Error updating order status:", error);
+        throw new Error(
+            error instanceof UserError ? error.message : "Failed to update order status"
+        );
+    }
+}
