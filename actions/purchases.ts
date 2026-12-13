@@ -94,8 +94,8 @@ export async function getPurchasesPage(input: { page: number; search?: string })
         const where = search
             ? {
                 OR: [
-                    { purchaseNumber: { contains: search, mode: "insensitive" as const } },
-                    { supplier: { is: { name: { contains: search, mode: "insensitive" as const } } } },
+                    { purchaseNumber: { contains: search } },
+                    { supplier: { is: { name: { contains: search } } } },
                 ],
             }
             : {};

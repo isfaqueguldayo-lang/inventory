@@ -58,12 +58,12 @@ export async function getInventoryTransactionsPage(input: { page: number; search
         const where = search
             ? {
                 OR: [
-                    { transactionType: { contains: search, mode: "insensitive" as const } },
-                    { referenceType: { contains: search, mode: "insensitive" as const } },
-                    { reason: { contains: search, mode: "insensitive" as const } },
-                    { notes: { contains: search, mode: "insensitive" as const } },
-                    { product: { is: { name: { contains: search, mode: "insensitive" as const } } } },
-                    { product: { is: { sku: { contains: search, mode: "insensitive" as const } } } },
+                    { transactionType: { contains: search } },
+                    { referenceType: { contains: search } },
+                    { reason: { contains: search } },
+                    { notes: { contains: search } },
+                    { product: { is: { name: { contains: search } } } },
+                    { product: { is: { sku: { contains: search } } } },
                 ],
             }
             : {};

@@ -17,7 +17,7 @@ const productSchema = z.object({
     imageUrl: z
         .string()
         .max(500)
-        .refine((v) => v.startsWith("/uploads/") || /^https:\/\//.test(v), "Invalid image URL")
+        .refine((v) => v.startsWith("/uploads/") || v.startsWith("/api/uploads/") || /^https:\/\//.test(v), "Invalid image URL")
         .optional(),
     warehouseId: z.string().optional(),
     isActive: z.boolean().default(true),
@@ -37,8 +37,8 @@ export async function GET(request: NextRequest) {
                 ...(search
                     ? {
                         OR: [
-                            { name: { contains: search, mode: "insensitive" } },
-                            { sku: { contains: search, mode: "insensitive" } },
+                            { name: { contains: search } },
+                            { sku: { contains: search } },
                         ],
                     }
                     : {}),

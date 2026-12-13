@@ -65,6 +65,8 @@ export async function getDashboardStats() {
             isActive: true,
             stockQuantity: { lte: prisma.product.fields.minimumStock },
         };
+        const sixMonthsAgo = new Date();
+        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
         const [
             totalProducts,
@@ -117,12 +119,12 @@ export async function getDashboardStats() {
             }),
             prisma.$queryRaw`
                 SELECT
-                    TO_CHAR(order_date, 'Mon') AS month,
+                    strftime('%Y-%m', order_date) AS month,
                     SUM(total_amount) AS revenue
                 FROM orders
-                WHERE order_date >= NOW() - INTERVAL '6 months'
-                GROUP BY TO_CHAR(order_date, 'Mon')
-                ORDER BY MIN(order_date)
+                WHERE order_date >= ${sixMonthsAgo}
+                GROUP BY strftime('%Y-%m', order_date)
+                ORDER BY month
             `,
             fetchSalesOverview("10days"),
             prisma.product.findMany({
@@ -160,7 +162,10 @@ export async function getDashboardStats() {
                 status: order.status ?? "pending",
             })),
             monthlyRevenue: (monthlyRevenue as { month: string; revenue: unknown }[]).map((row) => ({
-                month: row.month,
+                month: new Date(`${row.month}-01T00:00:00.000Z`).toLocaleString("en-US", {
+                    month: "short",
+                    timeZone: "UTC",
+                }),
                 revenue: Number(row.revenue ?? 0),
             })),
             salesOverview,

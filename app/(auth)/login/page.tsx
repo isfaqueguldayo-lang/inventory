@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -21,10 +21,14 @@ const loginSchema = z.object({
 type LoginFormData = z.infer<typeof loginSchema>;
 
 function LoginPageContent() {
-    const router = useRouter();
     const searchParams = useSearchParams();
-    const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
     const [isLoading, setIsLoading] = useState(false);
+
+    useEffect(() => {
+        if (searchParams.get("setup") === "success") {
+            toast.success("Setup complete. Please sign in.");
+        }
+    }, [searchParams]);
 
     const {
         register,
@@ -47,6 +51,7 @@ function LoginPageContent() {
                 toast.error("Invalid credentials. Please try again.");
             } else {
                 toast.success("Logged in successfully");
+                window.location.assign("/dashboard");
             }
 
         } catch (error) {

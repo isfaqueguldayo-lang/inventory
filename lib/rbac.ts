@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, isPermission, type Permission } from "@/lib/permissions";
+import { isMachineActivated } from "@/lib/activation";
 
 export type RoleName = "Admin" | "Manager" | "Staff";
 
@@ -33,6 +34,10 @@ const userCache = new Map<string, { user: AuthedUser; exp: number }>();
  *   Admin   -> everything, plus audit logs
  */
 export async function requireRole(minRole: RoleName = "Staff"): Promise<AuthedUser> {
+    if (!(await isMachineActivated())) {
+        throw new Error("Unauthorized");
+    }
+
     const session = await auth();
     if (!session?.user?.id) {
         throw new Error("Unauthorized");

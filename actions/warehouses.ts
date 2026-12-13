@@ -42,8 +42,8 @@ export async function getWarehousesPage(input: { page: number; search?: string }
         const where = search
             ? {
                 OR: [
-                    { name: { contains: search, mode: "insensitive" as const } },
-                    { location: { contains: search, mode: "insensitive" as const } },
+                    { name: { contains: search } },
+                    { location: { contains: search } },
                 ],
             }
             : {};

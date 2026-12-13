@@ -19,10 +19,14 @@
 
 # production
 /build
+/dist
+*.db
+*.db-*
 
 # misc
 .DS_Store
 *.pem
+/.license-private.pem
 
 # debug
 npm-debug.log*

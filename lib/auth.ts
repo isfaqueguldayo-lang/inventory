@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { rateLimit, clearRateLimit } from "./rate-limit";
 import { isPermission, type Permission } from "./permissions";
+import { isMachineActivated } from "./activation";
 
 declare module "next-auth" {
     interface Session {
@@ -27,6 +28,8 @@ declare module "next-auth/jwt" {
 
 const authConfig: NextAuthConfig = {
     adapter: PrismaAdapter(prisma),
+    trustHost: true,
+    useSecureCookies: process.env.NEXTAUTH_URL?.startsWith("https://") ?? false,
     session: {
         strategy: "jwt",
         maxAge: 12 * 60 * 60, // 12 hours (role/isActive are re-checked from the DB on every action anyway)
@@ -43,6 +46,10 @@ const authConfig: NextAuthConfig = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
+                if (!(await isMachineActivated())) {
+                    return null;
+                }
+
                 const validatedCredentials = z
                     .object({
                         email: z.string().email(),
@@ -64,7 +71,7 @@ const authConfig: NextAuthConfig = {
                 }
 
                 const user = await prisma.user.findFirst({
-                    where: { email: { equals: email, mode: "insensitive" } },
+                    where: { email },
                     include: { role: true },
                 });
 

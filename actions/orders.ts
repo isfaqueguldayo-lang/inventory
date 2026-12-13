@@ -141,8 +141,8 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
         const where = search
             ? {
                 OR: [
-                    { orderNumber: { contains: search, mode: "insensitive" as const } },
-                    { customer: { is: { name: { contains: search, mode: "insensitive" as const } } } },
+                    { orderNumber: { contains: search } },
+                    { customer: { is: { name: { contains: search } } } },
                 ],
             }
             : {};

@@ -2,13 +2,19 @@
   "name": "inventory-management",
   "version": "0.1.0",
   "private": true,
+  "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "next build",
     "start": "next start",
+    "prebuild": "prisma generate",
+    "electron:dev": "npm run db:template && electron .",
+    "electron:build": "npm run db:template && npm run build && npm run prepare:standalone && electron-builder --win nsis",
     "lint": "eslint",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:template": "prisma generate && tsx scripts/prepare-db.ts",
+    "prepare:standalone": "tsx scripts/prepare-standalone.ts",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:backfill-warehouse-stock": "tsx prisma/backfill-warehouse-stock.ts",
@@ -43,7 +49,6 @@
     "next": "16.2.9",
     "next-auth": "^5.0.0-beta.31",
     "next-themes": "^0.4.6",
-    "prisma": "^6.16.2",
     "qrcode": "^1.5.4",
     "radix-ui": "^1.6.0",
     "react": "19.2.4",
@@ -68,10 +73,67 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/uuid": "^10.0.0",
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.12",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "prisma": "^6.16.2",
     "tailwindcss": "^4",
     "tsx": "^4.19.2",
     "typescript": "^5"
+  },
+  "build": {
+    "appId": "com.ishfaq.inventory",
+    "productName": "Ishfaq Inventory",
+    "asar": true,
+    "asarUnpack": [
+      "**/.prisma/**",
+      "**/@prisma/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "!**/.license-private.pem"
+    ],
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "app-server",
+        "filter": [
+          "**/*",
+          "!dist/**/*",
+          "!node_modules/**/*",
+          "!**/.license-private.pem"
+        ]
+      },
+      {
+        "from": ".next/standalone/node_modules",
+        "to": "app-server/node_modules",
+        "filter": [
+          "**/*",
+          ".prisma/**/*",
+          "@prisma/**/*",
+          "!**/.license-private.pem"
+        ]
+      },
+      {
+        "from": "prisma/template.db",
+        "to": "template.db"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

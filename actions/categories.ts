@@ -39,7 +39,7 @@ export async function getCategoriesPage(input: { page: number; search?: string }
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
-            ? { name: { contains: search, mode: "insensitive" as const } }
+            ? { name: { contains: search } }
             : {};
         const pageResult = await paginateQuery({
             page: input.page,

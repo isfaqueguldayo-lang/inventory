@@ -82,7 +82,7 @@ export async function registerUser(data: z.infer<typeof registerSchema>) {
 
         const normalizedEmail = validated.email.trim().toLowerCase();
         const existingUser = await prisma.user.findFirst({
-            where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+            where: { email: { equals: normalizedEmail } },
         });
 
         if (existingUser) {
@@ -148,7 +148,7 @@ export async function updateProfile(data: z.infer<typeof updateProfileSchema>) {
 
         const normalizedEmail = validated.email.trim().toLowerCase();
         const existing = await prisma.user.findFirst({
-            where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+            where: { email: { equals: normalizedEmail } },
         });
 
         if (existing && existing.id !== user.id) {

@@ -100,7 +100,7 @@ export async function createManagedUser(input: {
         validateAdminOnlyPermissions(validated.role, validated.permissions);
         const normalizedEmail = validated.email.toLowerCase();
         const existing = await prisma.user.findFirst({
-            where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+            where: { email: { equals: normalizedEmail } },
             select: { id: true },
         });
         if (existing) throw new UserManagementError("A user with this email already exists");
@@ -166,7 +166,7 @@ export async function updateManagedUser(input: {
             prisma.role.findUnique({ where: { name: validated.role } }),
             prisma.user.findFirst({
                 where: {
-                    email: { equals: normalizedEmail, mode: "insensitive" },
+                    email: { equals: normalizedEmail },
                     id: { not: validated.id },
                 },
                 select: { id: true },

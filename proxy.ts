@@ -6,14 +6,14 @@ const isUnder = (path: string, base: string) =>
     path === base || path.startsWith(base + "/");
 
 // Pages anyone logged in may open
-const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password"];
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password", "/setup"];
 
 /**
  * This only controls which PAGES are reachable. Real authorization happens
  * server-side in every action via requirePermission() (lib/rbac.ts) - never rely
  * on this file alone.
  */
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
     const token = await getToken({
         req: request,
         secret: process.env.NEXTAUTH_SECRET,
@@ -30,7 +30,7 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(url);
     }
 
-    if (token && isPublicPath) {
+    if (token && isPublicPath && path !== "/setup") {
         return NextResponse.redirect(new URL("/dashboard", request.url));
     }
 

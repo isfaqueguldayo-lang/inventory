@@ -12,7 +12,7 @@ export async function getAuditLogs(entityType?: string, action?: string) {
         const where: Prisma.AuditLogWhereInput = {};
         if (entityType && entityType !== "all") where.entityType = entityType;
         if (action && action !== "all") {
-            where.action = { contains: action, mode: "insensitive" };
+            where.action = { contains: action };
         }
 
         return prisma.auditLog.findMany({
@@ -51,13 +51,13 @@ export async function getAuditLogsPage(input: {
         const action = input.action && input.action !== "all" ? input.action : undefined;
         const where: Prisma.AuditLogWhereInput = {
             ...(entityType ? { entityType } : {}),
-            ...(action ? { action: { contains: action, mode: "insensitive" } } : {}),
+            ...(action ? { action: { contains: action } } : {}),
             ...(search
                 ? {
                     OR: [
-                        { action: { contains: search, mode: "insensitive" } },
-                        { entityType: { contains: search, mode: "insensitive" } },
-                        { user: { is: { name: { contains: search, mode: "insensitive" } } } },
+                        { action: { contains: search } },
+                        { entityType: { contains: search } },
+                        { user: { is: { name: { contains: search } } } },
                     ],
                 }
                 : {}),

@@ -85,10 +85,17 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Local development / self-hosted server: write to public/uploads
-        const uploadDir = path.join(process.cwd(), "public", "uploads", ...(folder === "shop" ? ["shop"] : []));
+        // Desktop builds store uploads beside the persistent SQLite database.
+        const persistentUploadDir = process.env.UPLOADS_DIR;
+        const uploadDir = persistentUploadDir
+            ? path.join(persistentUploadDir, folder)
+            : path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "uploads", ...(folder === "shop" ? ["shop"] : []));
         await mkdir(uploadDir, { recursive: true });
         await writeFile(path.join(uploadDir, filename), buffer);
+
+        if (persistentUploadDir) {
+            return NextResponse.json({ url: `/api/uploads/${folder}/${filename}` });
+        }
 
         return NextResponse.json({ url: `/uploads/${folder === "shop" ? "shop/" : ""}${filename}` });
     } catch (error) {

@@ -144,7 +144,7 @@ export async function generateRevenueReport(period: "daily" | "weekly" | "monthl
         const serializedOrders = orders.map((order) => ({
             ...order,
             totalAmount: Number(order.totalAmount),
-            taxAmount: Number(order.taxAmount),
+            taxAmount: Number(order.taxAmount ?? 0),
         }));
 
         const totalRevenue = serializedOrders.reduce((sum, order) => sum + order.totalAmount, 0);

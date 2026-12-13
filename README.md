@@ -20,6 +20,48 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Local SQLite and Windows desktop app
+
+The application uses SQLite locally. Set `DATABASE_URL="file:./inventory.db"` in
+`.env.local` (the Prisma URL is relative to `prisma/schema.prisma`), then prepare
+the schema and generated client:
+
+```powershell
+npx prisma db push
+npx prisma generate
+npm run dev
+```
+
+For Electron development, run `npm run electron:dev`. To create the Windows
+NSIS installer, run `npm run electron:build`; the installer is written to
+`dist/`. The build creates a standalone Next.js server and packages it with
+Electron. As part of the build, it creates a clean SQLite template containing
+the default roles and an inactive activation record. On first launch, Electron
+copies that template to the user's data directory; Prisma CLI is not required
+at runtime. The database, authentication secret, and uploaded images are stored under
+`%APPDATA%\IshfaqInventory`, so application updates do not replace user data.
+The installer does not run the demo seed script; clients create the first
+administrator through `/setup`.
+
+Initialize the signing keypair once on the developer machine:
+
+```powershell
+npx tsx scripts/init-keys.ts
+```
+
+Generate a customer's activation key using the Machine ID shown on `/setup`:
+
+```powershell
+npx tsx scripts/generate-key.ts PC-1234-5678-90AB
+```
+
+Run `init-keys.ts` once on the developer machine. It creates the local,
+gitignored `.license-private.pem` signing key and embeds only the public key in
+the application. Back up the private key securely; never send it to clients or
+include it in a build. The generator signs keys offline and does not connect to
+the database. Switching from PostgreSQL to SQLite does not copy existing
+PostgreSQL records; the original database is left untouched.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
