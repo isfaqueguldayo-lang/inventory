@@ -1,12 +1,15 @@
 import { PrismaAdapter } from "@auth/prisma-adapter";
-import NextAuth, { DefaultSession, NextAuthConfig } from "next-auth";
+import NextAuth, { CredentialsSignin, DefaultSession, NextAuthConfig } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { prisma } from "./prisma";
+import { prismaAuth } from "./prisma";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { rateLimit, clearRateLimit } from "./rate-limit";
 import { isPermission, type Permission } from "./permissions";
-import { isMachineActivated } from "./activation";
+
+class InactiveShopCredentialsError extends CredentialsSignin {
+    code = "shopInactive";
+}
 
 declare module "next-auth" {
     interface Session {
@@ -14,6 +17,8 @@ declare module "next-auth" {
             id: string;
             role: string;
             permissions: Permission[] | null;
+            shopId: string | null;
+            isSuperAdmin: boolean;
         } & DefaultSession["user"];
     }
 }
@@ -23,11 +28,13 @@ declare module "next-auth/jwt" {
         id: string;
         role: string;
         permissions: Permission[] | null;
+        shopId: string | null;
+        isSuperAdmin: boolean;
     }
 }
 
 const authConfig: NextAuthConfig = {
-    adapter: PrismaAdapter(prisma),
+    adapter: PrismaAdapter(prismaAuth),
     trustHost: true,
     useSecureCookies: process.env.NEXTAUTH_URL?.startsWith("https://") ?? false,
     session: {
@@ -46,10 +53,6 @@ const authConfig: NextAuthConfig = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
-                if (!(await isMachineActivated())) {
-                    return null;
-                }
-
                 const validatedCredentials = z
                     .object({
                         email: z.string().email(),
@@ -70,7 +73,7 @@ const authConfig: NextAuthConfig = {
                     return null;
                 }
 
-                const user = await prisma.user.findFirst({
+                const user = await prismaAuth.user.findFirst({
                     where: { email },
                     include: { role: true },
                 });
@@ -88,10 +91,27 @@ const authConfig: NextAuthConfig = {
                     return null;
                 }
 
+                if (user.isSuperAdmin && user.shopId) {
+                    return null;
+                }
+
+                if (!user.isSuperAdmin) {
+                    if (!user.shopId) {
+                        throw new InactiveShopCredentialsError();
+                    }
+                    const shop = await prismaAuth.shop.findUnique({
+                        where: { id: user.shopId },
+                        select: { isActive: true, expiresAt: true },
+                    });
+                    if (!shop || !shop.isActive || (shop.expiresAt && shop.expiresAt <= new Date())) {
+                        throw new InactiveShopCredentialsError();
+                    }
+                }
+
                 clearRateLimit(limitKey);
 
                 // Update last login
-                await prisma.user.update({
+                await prismaAuth.user.update({
                     where: { id: user.id },
                     data: { lastLogin: new Date() },
                 });
@@ -104,6 +124,8 @@ const authConfig: NextAuthConfig = {
                     permissions: Array.isArray(user.permissions)
                         ? user.permissions.filter(isPermission)
                         : null,
+                    shopId: user.shopId,
+                    isSuperAdmin: user.isSuperAdmin,
                 };
             },
         }),
@@ -114,6 +136,8 @@ const authConfig: NextAuthConfig = {
                 token.id = user.id as string;
                 token.role = (user as { role: string }).role;
                 token.permissions = (user as { permissions: Permission[] | null }).permissions;
+                token.shopId = (user as { shopId: string | null }).shopId;
+                token.isSuperAdmin = (user as { isSuperAdmin: boolean }).isSuperAdmin;
             }
             return token;
         },
@@ -122,6 +146,8 @@ const authConfig: NextAuthConfig = {
                 session.user.id = token.id as string;
                 session.user.role = token.role as string;
                 session.user.permissions = token.permissions ?? null;
+                session.user.shopId = token.shopId ?? null;
+                session.user.isSuperAdmin = token.isSuperAdmin ?? false;
             }
             return session;
         },

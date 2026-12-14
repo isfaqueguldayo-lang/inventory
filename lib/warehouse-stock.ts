@@ -1,6 +1,10 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
-type StockDb = Pick<PrismaClient | Prisma.TransactionClient, "warehouseStock">;
+type StockDb = Pick<Prisma.TransactionClient, "warehouseStock">;
+
+function warehouseStocks(db: unknown) {
+    return (db as StockDb).warehouseStock;
+}
 
 export class WarehouseStockError extends Error {}
 
@@ -10,47 +14,53 @@ export type StockAllocation = {
 };
 
 export async function ensurePrimaryWarehouseStock(
-    db: StockDb,
+    db: unknown,
+    shopId: string,
     productId: string,
     warehouseId: string | null,
     legacyQuantity: number
 ) {
     if (!warehouseId) return [];
-    let stocks = await db.warehouseStock.findMany({ where: { productId } });
+    const stockDb = warehouseStocks(db);
+    let stocks = await stockDb.findMany({ where: { productId } });
     if (stocks.length === 0) {
-        await db.warehouseStock.upsert({
+        await stockDb.upsert({
             where: { productId_warehouseId: { productId, warehouseId } },
-            create: { productId, warehouseId, quantity: legacyQuantity },
+            create: { shopId, productId, warehouseId, quantity: legacyQuantity },
             update: {},
         });
-        stocks = await db.warehouseStock.findMany({ where: { productId } });
+        stocks = await stockDb.findMany({ where: { productId } });
     }
     return stocks;
 }
 
 export async function addWarehouseStock(
-    db: StockDb,
+    db: unknown,
+    shopId: string,
     productId: string,
     warehouseId: string | null,
     quantity: number
 ) {
     if (!warehouseId || quantity === 0) return;
-    await db.warehouseStock.upsert({
+    await warehouseStocks(db).upsert({
         where: { productId_warehouseId: { productId, warehouseId } },
-        create: { productId, warehouseId, quantity },
+        create: { shopId, productId, warehouseId, quantity },
         update: { quantity: { increment: quantity } },
     });
 }
 
 export async function deductWarehouseStock(
-    db: StockDb,
+    db: unknown,
+    shopId: string,
     productId: string,
     quantity: number,
     preferredWarehouseId: string | null,
     legacyQuantity: number
 ): Promise<StockAllocation[]> {
+    const stockDb = warehouseStocks(db);
     const stocks = await ensurePrimaryWarehouseStock(
         db,
+        shopId,
         productId,
         preferredWarehouseId,
         legacyQuantity
@@ -72,7 +82,7 @@ export async function deductWarehouseStock(
         if (remaining === 0) break;
         const allocation = Math.min(stock.quantity, remaining);
         if (allocation <= 0) continue;
-        const updated = await db.warehouseStock.updateMany({
+        const updated = await stockDb.updateMany({
             where: { id: stock.id, quantity: { gte: allocation } },
             data: { quantity: { decrement: allocation } },
         });

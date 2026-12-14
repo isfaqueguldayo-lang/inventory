@@ -17,10 +17,11 @@ const shopSettingsSchema = z.object({
 });
 
 export async function getShopSettings() {
-    await requirePermission("settings.view");
-    const settings = await prisma.shopSettings.findUnique({ where: { id: "default" } });
+    const user = await requirePermission("settings.view");
+    const settings = await prisma.shopSettings.findUnique({ where: { shopId: user.shopId } });
     return settings ?? {
-        id: "default",
+        id: user.shopId,
+        shopId: user.shopId,
         shopName: "My Shop",
         phone: null,
         address: null,
@@ -32,12 +33,12 @@ export async function getShopSettings() {
 
 export async function updateShopSettings(input: z.infer<typeof shopSettingsSchema>) {
     try {
-        await requirePermission("settings.manage");
+        const user = await requirePermission("settings.manage");
         const settings = shopSettingsSchema.parse(input);
         const saved = await prisma.shopSettings.upsert({
-            where: { id: "default" },
+            where: { shopId: user.shopId },
             create: {
-                id: "default",
+                shopId: user.shopId,
                 shopName: settings.shopName,
                 phone: settings.phone || null,
                 address: settings.address || null,

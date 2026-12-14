@@ -94,6 +94,7 @@ export async function createQarzLoan(data: z.infer<typeof loanSchema>) {
 
             const created = await tx.qarzLoan.create({
                 data: {
+                    shopId: user.shopId,
                     personName: validated.personName,
                     customerId: validated.customerId || null,
                     principalAmount,
@@ -106,6 +107,7 @@ export async function createQarzLoan(data: z.infer<typeof loanSchema>) {
                 },
             });
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "qarz.create",
                 entityType: "qarz_loan",
@@ -152,8 +154,9 @@ export async function recordQarzPayment(loanId: string, amount: number) {
                 },
             });
             if (updated.count === 0) throw new Error("Qarz balance changed. Refresh and try again.");
-            await tx.qarzPayment.create({ data: { loanId, amount: paymentAmount } });
+            await tx.qarzPayment.create({ data: { shopId: user.shopId, loanId, amount: paymentAmount } });
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "qarz.payment",
                 entityType: "qarz_loan",
@@ -182,7 +185,7 @@ export async function recordQarzPayment(loanId: string, amount: number) {
 
 export async function saveInterestTier(data: z.infer<typeof tierSchema>) {
     try {
-        await requirePermission("qarz.manage");
+        const { shopId } = await requirePermission("qarz.manage");
         const tier = tierSchema.parse(data);
         const minAmount = round2(tier.minAmount);
         const maxAmount = tier.maxAmount === null ? null : round2(tier.maxAmount);
@@ -194,6 +197,7 @@ export async function saveInterestTier(data: z.infer<typeof tierSchema>) {
             await prisma.interestTier.update({
                 where: { id: tier.id },
                 data: {
+                    shopId,
                     minAmount,
                     maxAmount,
                     interestRate,
@@ -202,6 +206,7 @@ export async function saveInterestTier(data: z.infer<typeof tierSchema>) {
         } else {
             await prisma.interestTier.create({
                 data: {
+                    shopId,
                     minAmount,
                     maxAmount,
                     interestRate,

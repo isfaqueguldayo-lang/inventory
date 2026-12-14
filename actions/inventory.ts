@@ -207,13 +207,14 @@ export async function adjustStock(
                 if (!warehouse) throw new UserError("Warehouse not found");
                 await ensurePrimaryWarehouseStock(
                     tx,
+                    user.shopId,
                     product.id,
                     product.warehouseId,
                     product.stockQuantity ?? 0
                 );
                 const stock = await tx.warehouseStock.upsert({
                     where: { productId_warehouseId: { productId: product.id, warehouseId: targetWarehouseId } },
-                    create: { productId: product.id, warehouseId: targetWarehouseId, quantity: 0 },
+                    create: { shopId: user.shopId, productId: product.id, warehouseId: targetWarehouseId, quantity: 0 },
                     update: {},
                 });
                 const locationUpdate = await tx.warehouseStock.updateMany({
@@ -238,6 +239,7 @@ export async function adjustStock(
             const transactionType = input.quantity > 0 ? "stock_in" : "stock_out";
             const created = await tx.inventoryTransaction.create({
                 data: {
+                    shopId: user.shopId,
                     productId: input.productId,
                     warehouseId: targetWarehouseId,
                     quantity: input.quantity,
@@ -249,6 +251,7 @@ export async function adjustStock(
             });
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "stock.adjust",
                 entityType: "product",
@@ -314,6 +317,7 @@ export async function transferStock(
             if (to.isActive === false) throw new UserError("Destination warehouse is inactive");
             const stocks = await ensurePrimaryWarehouseStock(
                 tx,
+                user.shopId,
                 input.productId,
                 product.warehouseId,
                 product.stockQuantity ?? 0
@@ -327,7 +331,7 @@ export async function transferStock(
                 data: { quantity: { decrement: input.quantity } },
             });
             if (updatedSource.count === 0) throw new UserError("Source stock changed. Refresh and retry.");
-            await addWarehouseStock(tx, input.productId, input.toWarehouseId, input.quantity);
+            await addWarehouseStock(tx, user.shopId, input.productId, input.toWarehouseId, input.quantity);
             if (sourceStock.quantity === input.quantity) {
                 await tx.product.update({ where: { id: input.productId }, data: { warehouseId: input.toWarehouseId } });
             }
@@ -335,6 +339,7 @@ export async function transferStock(
             const transferId = randomUUID();
             const transaction1 = await tx.inventoryTransaction.create({
                 data: {
+                    shopId: user.shopId,
                     productId: input.productId,
                     referenceId: transferId,
                     quantity: -input.quantity,
@@ -347,6 +352,7 @@ export async function transferStock(
             });
             const transaction2 = await tx.inventoryTransaction.create({
                 data: {
+                    shopId: user.shopId,
                     productId: input.productId,
                     referenceId: transferId,
                     quantity: input.quantity,
@@ -359,6 +365,7 @@ export async function transferStock(
             });
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "stock.transfer",
                 entityType: "product",

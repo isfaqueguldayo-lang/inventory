@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiPermissionGuard } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
+import { requireShopContext } from "@/lib/tenant";
 import { z } from "zod";
 
 const productSchema = z.object({
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const existing = await prisma.product.findUnique({
+        const existing = await prisma.product.findFirst({
             where: { sku: parsed.data.sku },
         });
 
@@ -88,7 +89,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const product = await prisma.product.create({ data: parsed.data });
+        const { shopId } = await requireShopContext();
+        const product = await prisma.product.create({ data: { ...parsed.data, shopId } });
 
         return NextResponse.json({ product }, { status: 201 });
     } catch (error) {

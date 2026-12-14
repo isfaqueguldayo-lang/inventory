@@ -23,6 +23,8 @@ export type ReceiptOrder = {
     items: {
         quantity: number;
         unitPrice: number;
+        baseUnitPrice?: number | null;
+        priceAdjustment?: number;
         totalPrice: number;
         product?: { name?: string | null } | null;
     }[];
@@ -31,6 +33,9 @@ export type ReceiptOrder = {
     totalAmount: number;
     paidAmount?: number;
     remainingBalance?: number;
+    priceAdjustment?: number;
+    commissionAmount?: number;
+    commissionRate?: number | null;
 };
 
 const DEFAULT_SHOP: ReceiptShop = {
@@ -42,6 +47,7 @@ const DEFAULT_SHOP: ReceiptShop = {
 const CUR = (process.env.NEXT_PUBLIC_CURRENCY || "Rs").replace(/\$/g, "") || "Rs";
 
 const money = (n: number) => `${CUR} ${Number(n || 0).toFixed(2)}`;
+const signedMoney = (n: number) => `${n > 0 ? "+" : "-"}${money(Math.abs(n))}`;
 
 function esc(s: string) {
     return s
@@ -55,12 +61,14 @@ function summary(order: ReceiptOrder) {
     const subtotal = order.items.reduce((s, i) => s + Number(i.totalPrice || 0), 0);
     const date = new Date((order.orderDate ?? order.createdAt ?? Date.now()) as string);
     const remainingBalance = Number(order.remainingBalance ?? 0);
+    const commissionAmount = Number(order.commissionAmount ?? 0);
     return {
         subtotal,
         dateText: isNaN(date.getTime()) ? "" : date.toLocaleString(),
         customer: order.customer?.name || "Walk-in customer",
-        paidAmount: Number(order.paidAmount ?? (order.totalAmount - remainingBalance)),
+        paidAmount: Number(order.paidAmount ?? (order.totalAmount + commissionAmount - remainingBalance)),
         remainingBalance,
+        commissionAmount,
     };
 }
 
@@ -86,20 +94,25 @@ export function buildReceiptHtml(
     shop: ReceiptShop = DEFAULT_SHOP,
     layout: ReceiptLayout = "thermal"
 ) {
-    const { subtotal, dateText, customer, paidAmount, remainingBalance } = summary(order);
+    const { subtotal, dateText, customer, paidAmount, remainingBalance, commissionAmount } = summary(order);
     const isA4 = layout === "a4";
     const bodyMm = width === 58 ? 48 : 72;
     const bodyWidth = isA4 ? "190mm" : `${bodyMm}mm`;
     const pageSize = isA4 ? "A4" : `${width}mm auto`;
 
     const items = order.items
-        .map(
-            (i) => `
+        .map((i) => {
+            const adjustment = Number(i.priceAdjustment ?? 0);
+            const adjustmentDetails = adjustment !== 0
+                ? `<div class="row small adjustment"><span>${i.baseUnitPrice == null ? "Price adjustment" : `Catalog rate ${money(Number(i.baseUnitPrice))}`}</span><span>${signedMoney(adjustment)}</span></div>`
+                : "";
+            return `
       <div class="item">
         <div class="name">${esc(i.product?.name || "Item")}</div>
         <div class="row"><span>Qty ${i.quantity} x Rate ${money(Number(i.unitPrice))}</span><span>${money(Number(i.totalPrice))}</span></div>
+        ${adjustmentDetails}
       </div>`
-        )
+        })
         .join("");
 
     return `<!doctype html>
@@ -118,6 +131,7 @@ export function buildReceiptHtml(
   .sep { border-top: 1px dashed #000; margin: 6px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
   .item { margin-bottom: 4px; }
+  .adjustment { color: #333; }
   .name { word-break: break-word; }
   .total { font-size: 15px; font-weight: bold; }
   .small { font-size: 11px; }
@@ -150,6 +164,7 @@ export function buildReceiptHtml(
   <div class="sep"></div>
   <div class="row total"><span>TOTAL</span><span>${money(order.totalAmount)}</span></div>
   <div class="row paid"><span>Amount Paid</span><span>${money(paidAmount)}</span></div>
+  ${commissionAmount > 0 ? `<div class="row"><span>Remaining Balance Commission / Markup</span><span>${money(commissionAmount)}</span></div>` : ""}
   <div class="row balance"><span>Remaining Balance / Udhaar</span><span>${money(remainingBalance)}</span></div>
   <div class="sep"></div>
   </div>
@@ -215,7 +230,7 @@ async function downloadA4ReceiptPdf(
     logoData: string | null
 ) {
     const { jsPDF } = await import("jspdf");
-    const { subtotal, dateText, customer, paidAmount, remainingBalance } = summary(order);
+    const { subtotal, dateText, customer, paidAmount, remainingBalance, commissionAmount } = summary(order);
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     const margin = 16;
     const right = 194;
@@ -261,13 +276,23 @@ async function downloadA4ReceiptPdf(
 
     for (const item of order.items) {
         const nameLines = doc.splitTextToSize(item.product?.name || "Item", 92) as string[];
-        const rowHeight = Math.max(7, nameLines.length * 5);
+        const adjustment = Number(item.priceAdjustment ?? 0);
+        const details = adjustment !== 0
+            ? `${item.baseUnitPrice == null ? "Price adjustment" : `Catalog rate ${money(Number(item.baseUnitPrice))}`} · ${signedMoney(adjustment)}`
+            : "";
+        const detailLines = details ? doc.splitTextToSize(details, 92) as string[] : [];
+        const rowHeight = Math.max(7, (nameLines.length + detailLines.length) * 5);
         if (y + rowHeight > 275) {
             doc.addPage();
             y = 20;
             drawItemsHeader();
         }
         doc.text(nameLines, margin + 2, y);
+        if (detailLines.length) {
+            doc.setFontSize(8);
+            doc.text(detailLines, margin + 2, y + nameLines.length * 5);
+            doc.setFontSize(10);
+        }
         doc.text(String(item.quantity), 122, y, { align: "right" });
         doc.text(money(Number(item.unitPrice)), 157, y, { align: "right" });
         doc.text(money(Number(item.totalPrice)), right - 2, y, { align: "right" });
@@ -300,6 +325,9 @@ async function downloadA4ReceiptPdf(
     doc.setFillColor(254, 226, 226);
     doc.rect(117, y - 5, right - 117, 9, "F");
     doc.setTextColor(153, 27, 27);
+    if (commissionAmount > 0) {
+        summaryRow("Remaining Balance Commission / Markup", money(commissionAmount));
+    }
     summaryRow("Remaining Balance / Udhaar", money(remainingBalance), true);
     doc.setTextColor(0, 0, 0);
 
@@ -328,7 +356,7 @@ export async function downloadReceiptPdf(
         return;
     }
     const { jsPDF } = await import("jspdf");
-    const { subtotal, dateText, customer, paidAmount, remainingBalance } = summary(order);
+    const { subtotal, dateText, customer, paidAmount, remainingBalance, commissionAmount } = summary(order);
 
     const w = width;
     const margin = 3;
@@ -396,6 +424,13 @@ export async function downloadReceiptPdf(
         for (const i of order.items) {
             left(i.product?.name || "Item", 9);
             row(`Qty ${i.quantity} x Rate ${money(Number(i.unitPrice))}`, money(Number(i.totalPrice)), 9);
+            const adjustment = Number(i.priceAdjustment ?? 0);
+            if (adjustment !== 0) {
+                left(
+                    `${i.baseUnitPrice == null ? "" : `Catalog rate ${money(Number(i.baseUnitPrice))} · `}Price adjustment ${signedMoney(adjustment)}`,
+                    8
+                );
+            }
             y += 0.8;
         }
         sep();
@@ -405,6 +440,9 @@ export async function downloadReceiptPdf(
         sep();
         row("TOTAL", money(order.totalAmount), 11, true);
         highlightedRow("Amount Paid", money(paidAmount), 9);
+        if (commissionAmount > 0) {
+            highlightedRow("Remaining Balance Commission / Markup", money(commissionAmount), 9);
+        }
         highlightedRow("Remaining Balance / Udhaar", money(remainingBalance), 9);
         sep();
         center(shop.footer || "Thank you for shopping!", 8);

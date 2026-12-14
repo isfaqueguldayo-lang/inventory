@@ -12,10 +12,12 @@ import {
     deductWarehouseStock,
     WarehouseStockError,
 } from "@/lib/warehouse-stock";
+import { getWalkInCustomerKey, getWalkInCustomerUpsertArgs } from "@/lib/walk-in-customer";
 
 const orderItemSchema = z.object({
     productId: z.string(),
     quantity: z.number().int().min(1),
+    unitPrice: z.number().min(0).max(99_999_999.99).optional(),
 });
 
 const orderSchema = z.object({
@@ -24,6 +26,8 @@ const orderSchema = z.object({
     taxAmount: z.number().min(0).default(0),
     discountAmount: z.number().min(0).default(0),
     amountPaid: z.number().min(0).default(0),
+    commissionType: z.enum(["percentage", "fixed"]).default("fixed"),
+    commissionValue: z.number().min(0).max(99_999_999.99).default(0),
     // Accepted only so existing forms keep compiling. It is IGNORED: the
     // server recalculates the total from real product prices.
     totalAmount: z.number().optional(),
@@ -41,17 +45,35 @@ type OrderWithDetails = Prisma.OrderGetPayload<{
     include: { customer: true; items: { include: { product: true } } };
 }>;
 type OrderDetailItem = OrderWithDetails["items"][number];
+type OrderDecimalField =
+    | "totalAmount"
+    | "paidAmount"
+    | "remainingBalance"
+    | "taxAmount"
+    | "discountAmount"
+    | "priceAdjustment"
+    | "commissionRate"
+    | "commissionAmount";
 type SerializedOrder = Omit<
     OrderWithDetails,
-    "totalAmount" | "paidAmount" | "remainingBalance" | "taxAmount" | "discountAmount" | "items"
+    "totalAmount" | "paidAmount" | "remainingBalance" | "taxAmount" | "discountAmount" |
+    "priceAdjustment" | "commissionRate" | "commissionAmount" | "items"
 > & {
     totalAmount: number;
     paidAmount: number;
     remainingBalance: number;
     taxAmount: number;
     discountAmount: number;
-    items: Array<Omit<OrderDetailItem, "unitPrice" | "purchasePrice" | "totalPrice" | "profitAmount" | "product"> & {
+    priceAdjustment: number;
+    commissionRate: number | null;
+    commissionAmount: number;
+    items: Array<Omit<
+        OrderDetailItem,
+        "unitPrice" | "baseUnitPrice" | "priceAdjustment" | "purchasePrice" | "totalPrice" | "profitAmount" | "product"
+    > & {
         unitPrice: number;
+        baseUnitPrice: number | null;
+        priceAdjustment: number;
         purchasePrice: number;
         totalPrice: number;
         profitAmount: number;
@@ -61,6 +83,20 @@ type SerializedOrder = Omit<
         }) | null;
     }>;
 };
+
+function serializeOrderAmounts<T extends Pick<OrderWithDetails, OrderDecimalField>>(order: T) {
+    return {
+        ...order,
+        totalAmount: Number(order.totalAmount),
+        paidAmount: Number(order.paidAmount),
+        remainingBalance: Number(order.remainingBalance),
+        taxAmount: Number(order.taxAmount),
+        discountAmount: Number(order.discountAmount),
+        priceAdjustment: Number(order.priceAdjustment),
+        commissionRate: order.commissionRate === null ? null : Number(order.commissionRate),
+        commissionAmount: Number(order.commissionAmount),
+    };
+}
 
 function isTransientDbError(error: unknown): boolean {
     if (!error || typeof error !== "object") return false;
@@ -83,15 +119,12 @@ const TRANSITIONS: Record<string, string[]> = {
 // order (and nested items/products) is converted to plain numbers here.
 function serializeOrder(order: OrderWithDetails): SerializedOrder {
     return {
-        ...order,
-        totalAmount: Number(order.totalAmount),
-        paidAmount: Number(order.paidAmount),
-        remainingBalance: Number(order.remainingBalance),
-        taxAmount: Number(order.taxAmount),
-        discountAmount: Number(order.discountAmount),
+        ...serializeOrderAmounts(order),
         items: order.items.map((item) => ({
             ...item,
             unitPrice: Number(item.unitPrice),
+            baseUnitPrice: item.baseUnitPrice === null ? null : Number(item.baseUnitPrice),
+            priceAdjustment: Number(item.priceAdjustment),
             purchasePrice: Number(item.purchasePrice),
             totalPrice: Number(item.totalPrice),
             profitAmount: Number(item.profitAmount),
@@ -165,6 +198,9 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
                     remainingBalance: true,
                     taxAmount: true,
                     discountAmount: true,
+                    priceAdjustment: true,
+                    commissionRate: true,
+                    commissionAmount: true,
                     status: true,
                     orderDate: true,
                     createdAt: true,
@@ -174,6 +210,8 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
                             id: true,
                             quantity: true,
                             unitPrice: true,
+                            baseUnitPrice: true,
+                            priceAdjustment: true,
                             totalPrice: true,
                             profitAmount: true,
                             product: {
@@ -199,10 +237,15 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
                 remainingBalance: Number(order.remainingBalance),
                 taxAmount: Number(order.taxAmount ?? 0),
                 discountAmount: Number(order.discountAmount ?? 0),
+                priceAdjustment: Number(order.priceAdjustment),
+                commissionRate: order.commissionRate === null ? null : Number(order.commissionRate),
+                commissionAmount: Number(order.commissionAmount),
                 status: order.status ?? "pending",
                 items: order.items.map((item) => ({
                     ...item,
                     unitPrice: Number(item.unitPrice),
+                    baseUnitPrice: item.baseUnitPrice === null ? null : Number(item.baseUnitPrice),
+                    priceAdjustment: Number(item.priceAdjustment),
                     totalPrice: Number(item.totalPrice),
                     profitAmount: Number(item.profitAmount),
                     product: {
@@ -255,60 +298,60 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
         const user = await requirePermission("orders.create");
         const validated = orderSchema.parse(data);
 
-        // Same product listed twice -> one line
-        const qtyByProduct = new Map<string, number>();
-        for (const item of validated.items) {
-            qtyByProduct.set(
-                item.productId,
-                (qtyByProduct.get(item.productId) ?? 0) + item.quantity
-            );
-        }
+        const productIds = [...new Set(validated.items.map((item) => item.productId))];
 
         const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
         const runCreateTransaction = () =>
             prisma.$transaction(async (tx) => {
+                const walkInCustomer = await tx.customer.upsert(getWalkInCustomerUpsertArgs(user.shopId));
                 const products = await tx.product.findMany({
-                    where: { id: { in: [...qtyByProduct.keys()] } },
+                    where: { id: { in: productIds } },
                 });
                 const productMap = new Map(products.map((p) => [p.id, p]));
 
-                let subtotal = 0;
-                const lines: {
+                const groupedLines = new Map<string, {
                     productId: string;
                     name: string;
                     quantity: number;
                     unitPrice: number;
+                    baseUnitPrice: number;
                     purchasePrice: number;
-                    profitAmount: number;
-                    totalPrice: number;
-                }[] = [];
-
-                for (const [productId, quantity] of qtyByProduct) {
-                    const product = productMap.get(productId);
+                }>();
+                for (const item of validated.items) {
+                    const product = productMap.get(item.productId);
                     if (!product) {
                         throw new UserError("One of the products no longer exists");
                     }
                     if (product.isActive === false) {
                         throw new UserError(`Product ${product.name} is inactive`);
                     }
-                    const unitPrice = Number(product.sellingPrice);
-                    const purchasePrice = Number(product.purchasePrice);
-                    const totalPrice = round2(unitPrice * quantity);
-                    const profitAmount = round2((unitPrice - purchasePrice) * quantity);
-                    subtotal += totalPrice;
-                    lines.push({
-                        productId,
-                        name: product.name,
-                        quantity,
-                        unitPrice,
-                        purchasePrice,
-                        profitAmount,
-                        totalPrice,
-                    });
+                    const baseUnitPrice = round2(Number(product.sellingPrice));
+                    const unitPrice = round2(item.unitPrice ?? baseUnitPrice);
+                    const key = `${product.id}:${unitPrice.toFixed(2)}`;
+                    const existing = groupedLines.get(key);
+                    if (existing) {
+                        existing.quantity += item.quantity;
+                    } else {
+                        groupedLines.set(key, {
+                            productId: product.id,
+                            name: product.name,
+                            quantity: item.quantity,
+                            unitPrice,
+                            baseUnitPrice,
+                            purchasePrice: Number(product.purchasePrice),
+                        });
+                    }
                 }
 
-                subtotal = round2(subtotal);
+                const lines = [...groupedLines.values()].map((line) => ({
+                    ...line,
+                    totalPrice: round2(line.unitPrice * line.quantity),
+                    profitAmount: round2((line.unitPrice - line.purchasePrice) * line.quantity),
+                    priceAdjustment: round2((line.unitPrice - line.baseUnitPrice) * line.quantity),
+                }));
+                const subtotal = round2(lines.reduce((sum, line) => sum + line.totalPrice, 0));
+                const priceAdjustment = round2(lines.reduce((sum, line) => sum + line.priceAdjustment, 0));
                 const taxAmount = round2(validated.taxAmount);
                 const discountAmount = round2(validated.discountAmount);
                 const amountPaid = round2(validated.amountPaid);
@@ -324,42 +367,70 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                 if (amountPaid > totalAmount) {
                     throw new UserError("Amount paid cannot exceed the order total");
                 }
-                const remainingBalance = round2(totalAmount - amountPaid);
-                if (remainingBalance > 0 && !validated.customerId) {
-                    throw new UserError("Select a customer for an order with an unpaid balance");
+                if (validated.commissionType === "percentage" && validated.commissionValue > 100) {
+                    throw new UserError("Commission rate cannot exceed 100%");
                 }
-                if (
-                    validated.customerId &&
-                    !(await tx.customer.findUnique({
-                        where: { id: validated.customerId },
-                        select: { id: true },
-                    }))
-                ) {
+                const baseRemainingBalance = round2(totalAmount - amountPaid);
+                const commissionAmount = baseRemainingBalance > 0
+                    ? round2(validated.commissionType === "percentage"
+                        ? baseRemainingBalance * validated.commissionValue / 100
+                        : validated.commissionValue)
+                    : 0;
+                const commissionRate = validated.commissionType === "percentage" && commissionAmount > 0
+                    ? validated.commissionValue
+                    : null;
+                const remainingBalance = round2(baseRemainingBalance + commissionAmount);
+                const customerId = validated.customerId || walkInCustomer.id;
+                const customer = await tx.customer.findFirst({
+                    where: { id: customerId, shopId: user.shopId },
+                    select: { id: true, walkInKey: true },
+                });
+                if (!customer) {
                     throw new UserError("Selected customer no longer exists");
+                }
+                if (remainingBalance > 0 && customer.walkInKey === getWalkInCustomerKey(user.shopId)) {
+                    throw new UserError("Select a regular customer for an order with an unpaid balance");
                 }
 
                 const createdOrder = await tx.order.create({
                     data: {
+                        shopId: user.shopId,
                         orderNumber,
-                        customerId: validated.customerId || undefined,
+                        customerId,
                         totalAmount,
                         paidAmount: amountPaid,
                         remainingBalance,
                         taxAmount,
                         discountAmount,
+                        priceAdjustment,
+                        commissionRate,
+                        commissionAmount,
                         status: "pending",
                         items: {
                             create: lines.map((l) => ({
-                                productId: l.productId,
                                 quantity: l.quantity,
                                 unitPrice: l.unitPrice,
+                                baseUnitPrice: l.baseUnitPrice,
+                                priceAdjustment: l.priceAdjustment,
                                 purchasePrice: l.purchasePrice,
                                 profitAmount: l.profitAmount,
                                 totalPrice: l.totalPrice,
+                                product: {
+                                    connect: {
+                                        id_shopId: { id: l.productId, shopId: user.shopId },
+                                    },
+                                },
+                                shop: { connect: { id: user.shopId } },
                             })),
                         },
                         payments: amountPaid > 0
-                            ? { create: [{ amount: amountPaid, notes: "Payment at order creation" }] }
+                            ? {
+                                create: [{
+                                    amount: amountPaid,
+                                    notes: "Payment at order creation",
+                                    shop: { connect: { id: user.shopId } },
+                                }],
+                            }
                             : undefined,
                     },
                     include: {
@@ -369,6 +440,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                 });
 
                 const stockMovements: {
+                    shopId: string;
                     productId: string;
                     warehouseId: string | null;
                     quantity: number;
@@ -377,34 +449,43 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                     referenceType: string;
                     notes: string;
                 }[] = [];
+                const totalQuantities = new Map<string, number>();
                 for (const line of lines) {
-                    const product = productMap.get(line.productId);
-                    if (!product) throw new UserError(`Product ${line.name} no longer exists`);
+                    totalQuantities.set(
+                        line.productId,
+                        (totalQuantities.get(line.productId) ?? 0) + line.quantity
+                    );
+                }
+                for (const [productId, quantity] of totalQuantities) {
+                    const product = productMap.get(productId);
+                    if (!product) throw new UserError("One of the products no longer exists");
                     const result = await tx.product.updateMany({
-                        where: { id: line.productId, stockQuantity: { gte: line.quantity } },
-                        data: { stockQuantity: { decrement: line.quantity } },
+                        where: { id: productId, stockQuantity: { gte: quantity } },
+                        data: { stockQuantity: { decrement: quantity } },
                     });
                     if (result.count === 0) {
-                        throw new UserError(`Insufficient stock for product ${line.name}`);
+                        throw new UserError(`Insufficient stock for product ${product.name}`);
                     }
                     let allocations: Awaited<ReturnType<typeof deductWarehouseStock>>;
                     try {
                         allocations = await deductWarehouseStock(
                             tx,
-                            line.productId,
-                            line.quantity,
+                            user.shopId,
+                            productId,
+                            quantity,
                             product.warehouseId,
                             product.stockQuantity ?? 0
                         );
                     } catch (error) {
                         if (error instanceof WarehouseStockError) {
-                            throw new UserError(`${error.message} (${line.name})`);
+                            throw new UserError(`${error.message} (${product.name})`);
                         }
                         throw error;
                     }
                     for (const allocation of allocations) {
                         stockMovements.push({
-                            productId: line.productId,
+                            shopId: user.shopId,
+                            productId,
                             warehouseId: allocation.warehouseId,
                             quantity: -allocation.quantity,
                             transactionType: "stock_out",
@@ -419,12 +500,43 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                     await tx.inventoryTransaction.createMany({ data: stockMovements });
                 }
 
+                for (const item of createdOrder.items) {
+                    const adjustment = Number(item.priceAdjustment);
+                    if (adjustment === 0) continue;
+                    const catalogUnitPrice = Number(item.baseUnitPrice ?? 0);
+                    const soldUnitPrice = Number(item.unitPrice);
+                    await writeAuditLog(tx, {
+                        shopId: user.shopId,
+                        userId: user.id,
+                        action: "order.price_override",
+                        entityType: "order",
+                        entityId: createdOrder.id,
+                        oldData: { catalogUnitPrice },
+                        newData: {
+                            staffName: user.name,
+                            productName: item.product?.name ?? "Unknown product",
+                            soldUnitPrice,
+                            quantity: item.quantity,
+                            priceAdjustment: adjustment,
+                            priceAdjustmentLabel: `${adjustment > 0 ? "+" : "-"}Rs. ${Math.abs(adjustment).toFixed(2)}`,
+                        },
+                    });
+                }
+
                 await writeAuditLog(tx, {
+                    shopId: user.shopId,
                     userId: user.id,
                     action: "order.create",
                     entityType: "order",
                     entityId: createdOrder.id,
-                    newData: { orderNumber, totalAmount, items: lines.length },
+                    newData: {
+                        orderNumber,
+                        totalAmount,
+                        items: lines.length,
+                        priceAdjustment,
+                        commissionRate,
+                        commissionAmount,
+                    },
                 });
 
                 return createdOrder;
@@ -438,7 +550,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
             order = await runCreateTransaction();
         } catch (err) {
             if (!isTransientDbError(err)) throw err;
-            const existing = await prisma.order.findUnique({
+            const existing = await prisma.order.findFirst({
                 where: { orderNumber },
                 include: { customer: true, items: { include: { product: true } } },
             });
@@ -515,6 +627,7 @@ export async function recordOrderPayment(
             const customerPayment = order.customerId
                 ? await tx.customerPayment.create({
                     data: {
+                        shopId: user.shopId,
                         customerId: order.customerId,
                         amount: paymentAmount,
                         paymentMethod,
@@ -525,6 +638,7 @@ export async function recordOrderPayment(
 
             await tx.orderPayment.create({
                 data: {
+                    shopId: user.shopId,
                     orderId,
                     customerPaymentId: customerPayment?.id,
                     amount: paymentAmount,
@@ -533,6 +647,7 @@ export async function recordOrderPayment(
                 },
             });
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "order.payment",
                 entityType: "order",
@@ -608,6 +723,7 @@ export async function updateOrderStatus(id: string, status: string) {
                     select: { productId: true, warehouseId: true, quantity: true },
                 });
                 const stockReturns: {
+                    shopId: string;
                     productId: string;
                     warehouseId: string | null;
                     quantity: number;
@@ -633,8 +749,9 @@ export async function updateOrderStatus(id: string, status: string) {
                         for (const movement of itemMovements) {
                             const quantityToReturn = Math.abs(movement.quantity);
                             const warehouseId = movement.warehouseId ?? product.warehouseId;
-                            await addWarehouseStock(tx, item.productId, warehouseId, quantityToReturn);
+                            await addWarehouseStock(tx, user.shopId, item.productId, warehouseId, quantityToReturn);
                             stockReturns.push({
+                                shopId: user.shopId,
                                 productId: item.productId,
                                 warehouseId,
                                 quantity: quantityToReturn,
@@ -645,8 +762,9 @@ export async function updateOrderStatus(id: string, status: string) {
                             });
                         }
                     } else {
-                        await addWarehouseStock(tx, item.productId, product.warehouseId, item.quantity);
+                        await addWarehouseStock(tx, user.shopId, item.productId, product.warehouseId, item.quantity);
                         stockReturns.push({
+                            shopId: user.shopId,
                             productId: item.productId,
                             warehouseId: product.warehouseId,
                             quantity: item.quantity,
@@ -661,6 +779,7 @@ export async function updateOrderStatus(id: string, status: string) {
             }
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "order.status",
                 entityType: "order",
@@ -679,14 +798,7 @@ export async function updateOrderStatus(id: string, status: string) {
         revalidatePath("/dashboard/outstanding");
         revalidatePath("/dashboard/profit");
 
-        return {
-            ...updated,
-            totalAmount: Number(updated.totalAmount),
-            paidAmount: Number(updated.paidAmount),
-            remainingBalance: Number(updated.remainingBalance),
-            taxAmount: Number(updated.taxAmount),
-            discountAmount: Number(updated.discountAmount),
-        };
+        return serializeOrderAmounts(updated);
     } catch (error) {
         console.error("Error updating order status:", error);
         throw new Error(

@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { headers } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaAuth } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { invalidateUserPermissionsCache, requireRole } from "@/lib/rbac";
 import { rateLimit } from "@/lib/rate-limit";
@@ -17,12 +17,6 @@ const passwordSchema = z
     .max(72, "Password must be at most 72 characters")
     .regex(/[A-Za-z]/, "Password must contain a letter")
     .regex(/[0-9]/, "Password must contain a number");
-
-const registerSchema = z.object({
-    name: z.string().min(2),
-    email: z.string().email(),
-    password: passwordSchema,
-});
 
 const updateProfileSchema = z.object({
     name: z.string().min(2),
@@ -55,76 +49,12 @@ function validationMessage(error: unknown, fallback: string) {
     return fallback;
 }
 
-// Open sign-up gives every stranger a Staff account. Off in production unless
-// you explicitly set ALLOW_REGISTRATION="true".
-function registrationAllowed() {
-    return (
-        process.env.NODE_ENV !== "production" ||
-        process.env.ALLOW_REGISTRATION === "true"
-    );
-}
-
-export async function registerUser(data: z.infer<typeof registerSchema>) {
-    try {
-        if (!registrationAllowed()) {
-            return {
-                success: false,
-                message: "Registration is disabled. Ask an administrator to create your account.",
-            };
-        }
-
-        const ip = await clientIp();
-        if (!rateLimit(`register:${ip}`, 5, 60 * 60 * 1000).ok) {
-            return { success: false, message: "Too many attempts. Try again later." };
-        }
-
-        const validated = registerSchema.parse(data);
-
-        const normalizedEmail = validated.email.trim().toLowerCase();
-        const existingUser = await prisma.user.findFirst({
-            where: { email: { equals: normalizedEmail } },
-        });
-
-        if (existingUser) {
-            return {
-                success: false,
-                message: "User with this email already exists",
-            };
-        }
-
-        const defaultRole = await prisma.role.findUnique({
-            where: { name: "Staff" },
-        });
-
-        if (!defaultRole) {
-            return {
-                success: false,
-                message: "Default role not found",
-            };
-        }
-
-        const hashedPassword = await bcrypt.hash(validated.password, 10);
-
-        await prisma.user.create({
-            data: {
-                name: validated.name,
-                email: normalizedEmail,
-                passwordHash: hashedPassword,
-                roleId: defaultRole.id,
-            },
-        });
-
-        return {
-            success: true,
-            message: "User created successfully",
-        };
-    } catch (error) {
-        console.error("Registration error:", error);
-        return {
-            success: false,
-            message: validationMessage(error, "An error occurred during registration"),
-        };
-    }
+export async function registerUser(_data: unknown) {
+    void _data;
+    return {
+        success: false,
+        message: "Self-registration is disabled. Ask your shop administrator to create your account.",
+    };
 }
 
 export async function getCurrentUser() {
@@ -238,8 +168,11 @@ export async function requestPasswordReset(
             return { success: true, message: genericMessage };
         }
 
-        const user = await prisma.user.findUnique({
-            where: { email: validated.email.trim().toLowerCase() },
+        const user = await prismaAuth.user.findUnique({
+            where: {
+                email: validated.email.trim().toLowerCase(),
+                isSuperAdmin: false,
+            },
         });
 
         if (!user || !user.isActive) {
@@ -250,11 +183,11 @@ export async function requestPasswordReset(
         const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
         const expiresAt = new Date(Date.now() + 1000 * 60 * 60); // 1 hour
 
-        await prisma.passwordResetToken.deleteMany({
+        await prismaAuth.passwordResetToken.deleteMany({
             where: { userId: user.id },
         });
 
-        await prisma.passwordResetToken.create({
+        await prismaAuth.passwordResetToken.create({
             data: {
                 userId: user.id,
                 tokenHash,
@@ -303,7 +236,7 @@ export async function resetPassword(
             .update(validated.token)
             .digest("hex");
 
-        const resetToken = await prisma.passwordResetToken.findUnique({
+        const resetToken = await prismaAuth.passwordResetToken.findUnique({
             where: { tokenHash },
         });
 
@@ -313,13 +246,13 @@ export async function resetPassword(
 
         const newHash = await bcrypt.hash(validated.password, 10);
 
-        await prisma.$transaction([
-            prisma.user.update({
-                where: { id: resetToken.userId },
+        await prismaAuth.$transaction([
+            prismaAuth.user.update({
+                where: { id: resetToken.userId, isSuperAdmin: false },
                 data: { passwordHash: newHash },
             }),
             // burn every outstanding token for this user
-            prisma.passwordResetToken.deleteMany({
+            prismaAuth.passwordResetToken.deleteMany({
                 where: { userId: resetToken.userId },
             }),
         ]);

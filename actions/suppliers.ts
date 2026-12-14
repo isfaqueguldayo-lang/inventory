@@ -103,12 +103,13 @@ export async function getSupplier(id: string) {
 
 export async function createSupplier(data: z.infer<typeof supplierSchema>) {
     try {
-        await requirePermission("suppliers.manage");
+        const { shopId } = await requirePermission("suppliers.manage");
 
         const validated = supplierSchema.parse(data);
 
         const supplier = await prisma.supplier.create({
             data: {
+                shopId,
                 name: validated.name,
                 email: validated.email || null,
                 phone: validated.phone || null,

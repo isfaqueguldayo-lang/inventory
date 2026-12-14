@@ -59,6 +59,7 @@ type NotificationType = "low_stock" | "order" | "purchase" | "system";
 // Not exported: exported functions in a "use server" file become public
 // endpoints, and this one would let anyone spam any user.
 async function createNotification(
+    shopId: string,
     userId: string,
     title: string,
     message: string,
@@ -67,6 +68,7 @@ async function createNotification(
 ) {
     return prisma.notification.create({
         data: {
+            shopId,
             userId,
             title,
             message,
@@ -77,7 +79,7 @@ async function createNotification(
 }
 
 export async function checkLowStock() {
-    await requirePermission("inventory.adjust");
+    const { shopId } = await requirePermission("inventory.adjust");
 
     const products = await prisma.product.findMany({
         where: {
@@ -100,6 +102,7 @@ export async function checkLowStock() {
     for (const product of lowStockProducts) {
         for (const user of adminUsers) {
             await createNotification(
+                shopId,
                 user.id,
                 `Low Stock Alert: ${product.name}`,
                 `Product ${product.name} (SKU: ${product.sku}) has only ${product.stockQuantity ?? 0} units remaining. Minimum stock is ${product.minimumStock ?? 0}.`,

@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
 
     const isPublicPath = PUBLIC_PATHS.some((p) => isUnder(path, p));
     const isPublicApi = path.startsWith("/api/auth");
+    const isSuperAdmin = token?.isSuperAdmin === true;
 
     if (!token && !isPublicPath && !isPublicApi) {
         const url = new URL("/login", request.url);
@@ -30,8 +31,16 @@ export async function proxy(request: NextRequest) {
         return NextResponse.redirect(url);
     }
 
-    if (token && isPublicPath && path !== "/setup") {
+    if (token && isSuperAdmin && isUnder(path, "/dashboard")) {
+        return NextResponse.redirect(new URL("/super-admin", request.url));
+    }
+
+    if (token && !isSuperAdmin && isUnder(path, "/super-admin")) {
         return NextResponse.redirect(new URL("/dashboard", request.url));
+    }
+
+    if (token && isPublicPath && path !== "/setup") {
+        return NextResponse.redirect(new URL(isSuperAdmin ? "/super-admin" : "/dashboard", request.url));
     }
 
     return NextResponse.next();

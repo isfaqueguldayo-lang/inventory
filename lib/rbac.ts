@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, isPermission, type Permission } from "@/lib/permissions";
-import { isMachineActivated } from "@/lib/activation";
+import { requireShopContext, TenantAccessError } from "@/lib/tenant";
 
 export type RoleName = "Admin" | "Manager" | "Staff";
 
@@ -14,13 +14,26 @@ export type AuthedUser = {
     name: string;
     role: RoleName;
     permissions: Permission[] | null;
+    shopId: string;
 };
 
-// A DB round trip per action is expensive when the database is far away, so
-// the lookup is cached briefly. Access changes take effect after the short
-// TTL, while local user-management updates invalidate the cache immediately.
+// Role and permission reads are cached briefly to reduce remote database
+// round trips. Shop status is checked separately for every action.
 const TTL_MS = 10_000;
 const userCache = new Map<string, { user: AuthedUser; exp: number }>();
+
+function apiAccessError(error: unknown) {
+    if (error instanceof TenantAccessError) {
+        return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof Error && error.message === "Forbidden") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error instanceof Error && error.message === "Unauthorized") {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    throw error;
+}
 
 /**
  * Server-side permission gate. Call at the top of every server action / API
@@ -34,18 +47,16 @@ const userCache = new Map<string, { user: AuthedUser; exp: number }>();
  *   Admin   -> everything, plus audit logs
  */
 export async function requireRole(minRole: RoleName = "Staff"): Promise<AuthedUser> {
-    if (!(await isMachineActivated())) {
-        throw new Error("Unauthorized");
-    }
-
     const session = await auth();
     if (!session?.user?.id) {
         throw new Error("Unauthorized");
     }
+    if (session.user.isSuperAdmin) throw new Error("Forbidden");
+    const { shopId } = await requireShopContext();
 
     let authed: AuthedUser;
     const cached = userCache.get(session.user.id);
-    if (cached && cached.exp > Date.now()) {
+    if (cached && cached.exp > Date.now() && cached.user.shopId === shopId) {
         authed = cached.user;
     } else {
         const user = await prisma.user.findUnique({
@@ -53,7 +64,7 @@ export async function requireRole(minRole: RoleName = "Staff"): Promise<AuthedUs
             include: { role: true },
         });
 
-        if (!user || user.isActive === false) {
+        if (!user || user.isActive === false || user.isSuperAdmin || user.shopId !== shopId) {
             userCache.delete(session.user.id);
             throw new Error("Unauthorized");
         }
@@ -66,6 +77,7 @@ export async function requireRole(minRole: RoleName = "Staff"): Promise<AuthedUs
             permissions: Array.isArray(user.permissions)
                 ? user.permissions.filter(isPermission)
                 : null,
+            shopId,
         };
         userCache.set(session.user.id, { user: authed, exp: Date.now() + TTL_MS });
     }
@@ -112,11 +124,7 @@ export async function apiGuard(minRole: RoleName = "Staff") {
         await requireRole(minRole);
         return null;
     } catch (error) {
-        const forbidden = error instanceof Error && error.message === "Forbidden";
-        return NextResponse.json(
-            { error: forbidden ? "Forbidden" : "Unauthorized" },
-            { status: forbidden ? 403 : 401 }
-        );
+        return apiAccessError(error);
     }
 
 }
@@ -126,11 +134,7 @@ export async function apiPermissionGuard(permission: Permission) {
         await requirePermission(permission);
         return null;
     } catch (error) {
-        const forbidden = error instanceof Error && error.message === "Forbidden";
-        return NextResponse.json(
-            { error: forbidden ? "Forbidden" : "Unauthorized" },
-            { status: forbidden ? 403 : 401 }
-        );
+        return apiAccessError(error);
     }
 }
 
@@ -139,10 +143,6 @@ export async function apiAnyPermissionGuard(permissionsToCheck: readonly Permiss
         await requireAnyPermission(permissionsToCheck);
         return null;
     } catch (error) {
-        const forbidden = error instanceof Error && error.message === "Forbidden";
-        return NextResponse.json(
-            { error: forbidden ? "Forbidden" : "Unauthorized" },
-            { status: forbidden ? 403 : 401 }
-        );
+        return apiAccessError(error);
     }
 }

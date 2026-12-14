@@ -47,6 +47,9 @@ interface OrderRecord {
     remainingBalance: number;
     taxAmount: number;
     discountAmount: number;
+    priceAdjustment: number;
+    commissionRate: number | null;
+    commissionAmount: number;
     status: string;
     orderDate: Date | string | null;
     customer: { id: string; name: string } | null;
@@ -54,6 +57,8 @@ interface OrderRecord {
         id: string;
         quantity: number;
         unitPrice: number;
+        baseUnitPrice: number | null;
+        priceAdjustment: number;
         totalPrice: number;
         product: {
             id: string;
@@ -403,10 +408,24 @@ export function OrdersPageClient({
                                     <p className="text-sm text-gray-500">Discount</p>
                                     <p className="font-medium">Rs {selectedOrder.discountAmount.toFixed(2)}</p>
                                 </div>
+                                {selectedOrder.priceAdjustment !== 0 && (
+                                    <div>
+                                        <p className="text-sm text-gray-500">Catalog price adjustment</p>
+                                        <Badge variant={selectedOrder.priceAdjustment > 0 ? "warning" : "secondary"}>
+                                            {selectedOrder.priceAdjustment > 0 ? "+" : "-"}Rs. {Math.abs(selectedOrder.priceAdjustment).toFixed(2)}
+                                        </Badge>
+                                    </div>
+                                )}
                                 <div>
                                     <p className="text-sm text-gray-500">Total</p>
                                     <p className="font-medium text-lg">Rs {selectedOrder.totalAmount.toFixed(2)}</p>
                                 </div>
+                                {selectedOrder.commissionAmount > 0 && (
+                                    <div>
+                                        <p className="text-sm text-gray-500">Remaining Balance Commission / Markup</p>
+                                        <p className="font-medium">Rs. {selectedOrder.commissionAmount.toFixed(2)}</p>
+                                    </div>
+                                )}
                                 <div>
                                     <p className="text-sm text-gray-500">Paid</p>
                                     <p className="font-medium">Rs {selectedOrder.paidAmount.toFixed(2)}</p>
@@ -424,7 +443,7 @@ export function OrdersPageClient({
                                         <TableRow>
                                             <TableHead>Product</TableHead>
                                             <TableHead>Quantity</TableHead>
-                                            <TableHead>Unit Price</TableHead>
+                                            <TableHead>Unit Price / Adjustment</TableHead>
                                             <TableHead>Total</TableHead>
                                         </TableRow>
                                     </TableHeader>
@@ -433,7 +452,21 @@ export function OrdersPageClient({
                                             <TableRow key={item.id}>
                                                 <TableCell>{item.product?.name || "Unknown product"}</TableCell>
                                                 <TableCell>{item.quantity}</TableCell>
-                                                <TableCell>Rs {item.unitPrice.toFixed(2)}</TableCell>
+                                                <TableCell>
+                                                    <div className="space-y-1">
+                                                        <p>Rs. {item.unitPrice.toFixed(2)}</p>
+                                                        {item.baseUnitPrice !== null && (
+                                                            <p className="text-xs text-muted-foreground">
+                                                                Catalog Rs. {item.baseUnitPrice.toFixed(2)}
+                                                            </p>
+                                                        )}
+                                                        {item.priceAdjustment !== 0 && (
+                                                            <Badge variant={item.priceAdjustment > 0 ? "warning" : "secondary"}>
+                                                                {item.priceAdjustment > 0 ? "+" : "-"}Rs. {Math.abs(item.priceAdjustment).toFixed(2)}
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
                                                 <TableCell>Rs {item.totalPrice.toFixed(2)}</TableCell>
                                             </TableRow>
                                         ))}

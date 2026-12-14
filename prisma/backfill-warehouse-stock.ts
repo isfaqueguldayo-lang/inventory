@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 async function main() {
     const products = await prisma.product.findMany({
         where: { warehouseId: { not: null } },
-        select: { id: true, warehouseId: true, stockQuantity: true },
+        select: { id: true, shopId: true, warehouseId: true, stockQuantity: true },
     });
 
     for (const product of products) {
@@ -19,6 +19,7 @@ async function main() {
                 },
             },
             create: {
+                shopId: product.shopId,
                 productId: product.id,
                 warehouseId: product.warehouseId,
                 quantity: product.stockQuantity ?? 0,

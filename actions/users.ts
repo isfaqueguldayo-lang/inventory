@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaAuth } from "@/lib/prisma";
 import { invalidateUserPermissionsCache, requirePermission } from "@/lib/rbac";
 import { PERMISSIONS, getEffectivePermissions, isPermission, type Permission } from "@/lib/permissions";
 import type { RoleName } from "@/lib/rbac";
@@ -54,8 +54,9 @@ function validateAdminOnlyPermissions(role: RoleName, permissions: readonly Perm
 
 export async function getManagedUsers() {
     try {
-        await requirePermission("users.manage");
+        const actor = await requirePermission("users.manage");
         const users = await prisma.user.findMany({
+            where: { shopId: actor.shopId, isSuperAdmin: false },
             orderBy: [{ name: "asc" }, { id: "asc" }],
             select: {
                 id: true,
@@ -100,7 +101,11 @@ export async function createManagedUser(input: {
         validateAdminOnlyPermissions(validated.role, validated.permissions);
         const normalizedEmail = validated.email.toLowerCase();
         const existing = await prisma.user.findFirst({
-            where: { email: { equals: normalizedEmail } },
+            where: {
+                shopId: actor.shopId,
+                isSuperAdmin: false,
+                email: { equals: normalizedEmail },
+            },
             select: { id: true },
         });
         if (existing) throw new UserManagementError("A user with this email already exists");
@@ -111,6 +116,7 @@ export async function createManagedUser(input: {
         const user = await prisma.$transaction(async (tx) => {
             const created = await tx.user.create({
                 data: {
+                    shopId: actor.shopId,
                     name: validated.name,
                     email: normalizedEmail,
                     passwordHash,
@@ -121,6 +127,7 @@ export async function createManagedUser(input: {
                 select: { id: true, name: true, email: true, role: { select: { name: true } } },
             });
             await writeAuditLog(tx, {
+                shopId: actor.shopId,
                 userId: actor.id,
                 action: "user.create",
                 entityType: "user",
@@ -158,21 +165,32 @@ export async function updateManagedUser(input: {
         validateAdminOnlyPermissions(validated.role, validated.permissions);
         const normalizedEmail = validated.email.toLowerCase();
 
-        const [target, role, duplicateEmail] = await Promise.all([
-            prisma.user.findUnique({
-                where: { id: validated.id },
-                select: { id: true, role: { select: { name: true } }, isActive: true },
-            }),
+        const target = await prismaAuth.user.findUnique({
+            where: { id: validated.id },
+            select: {
+                id: true,
+                shopId: true,
+                isSuperAdmin: true,
+                role: { select: { name: true } },
+                isActive: true,
+            },
+        });
+        if (!target || target.isSuperAdmin || target.shopId !== actor.shopId) {
+            throw new UserManagementError("Forbidden");
+        }
+
+        const [role, duplicateEmail] = await Promise.all([
             prisma.role.findUnique({ where: { name: validated.role } }),
             prisma.user.findFirst({
                 where: {
+                    shopId: actor.shopId,
+                    isSuperAdmin: false,
                     email: { equals: normalizedEmail },
                     id: { not: validated.id },
                 },
                 select: { id: true },
             }),
         ]);
-        if (!target) throw new UserManagementError("User not found");
         if (!role) throw new UserManagementError("Selected role is not configured");
         if (duplicateEmail) throw new UserManagementError("A user with this email already exists");
         if (target.id === actor.id && (validated.role !== "Admin" || !validated.isActive)) {
@@ -187,15 +205,24 @@ export async function updateManagedUser(input: {
                 (validated.role !== "Admin" || !validated.isActive)
             ) {
                 const activeAdmins = await tx.user.count({
-                    where: { isActive: true, role: { is: { name: "Admin" } } },
+                    where: {
+                        shopId: actor.shopId,
+                        isSuperAdmin: false,
+                        isActive: true,
+                        role: { is: { name: "Admin" } },
+                    },
                 });
                 if (activeAdmins <= 1) {
                     throw new UserManagementError("At least one active Admin account must remain");
                 }
             }
 
-            await tx.user.update({
-                where: { id: validated.id },
+            const updated = await tx.user.updateMany({
+                where: {
+                    id: validated.id,
+                    shopId: actor.shopId,
+                    isSuperAdmin: false,
+                },
                 data: {
                     name: validated.name,
                     email: normalizedEmail,
@@ -205,7 +232,9 @@ export async function updateManagedUser(input: {
                     ...(passwordHash ? { passwordHash } : {}),
                 },
             });
+            if (updated.count !== 1) throw new UserManagementError("Forbidden");
             await writeAuditLog(tx, {
+                shopId: actor.shopId,
                 userId: actor.id,
                 action: "user.update",
                 entityType: "user",

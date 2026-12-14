@@ -67,12 +67,13 @@ export async function getCategoriesPage(input: { page: number; search?: string }
 
 export async function createcategory(data: z.infer<typeof categorySchema>) {
     try {
-        await requirePermission("categories.manage");
+        const { shopId } = await requirePermission("categories.manage");
 
         const validated = categorySchema.parse(data);
 
         const category = await prisma.category.create({
             data: {
+                shopId,
                 name: validated.name,
                 description: validated.description,
             },

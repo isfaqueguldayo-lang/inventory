@@ -29,7 +29,7 @@ function shopDateRange(dateKey: string) {
     return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
-async function fetchSalesOverview(range: SalesOverviewRange) {
+async function fetchSalesOverview(range: SalesOverviewRange, shopId: string) {
     let since: Date | null = null;
     if (range !== "all") {
         since = new Date();
@@ -46,10 +46,14 @@ async function fetchSalesOverview(range: SalesOverviewRange) {
             c.name,
             COUNT(oi.id) AS sales
         FROM order_items oi
-        JOIN products p ON oi.product_id = p.id
-        JOIN categories c ON p.category_id = c.id
-        JOIN orders o ON oi.order_id = o.id
-        WHERE 1 = 1 ${dateFilter}
+        JOIN products p ON oi.product_id = p.id AND oi.shop_id = p.shop_id
+        JOIN categories c ON p.category_id = c.id AND p.shop_id = c.shop_id
+        JOIN orders o ON oi.order_id = o.id AND oi.shop_id = o.shop_id
+        WHERE oi.shop_id = ${shopId}
+            AND p.shop_id = ${shopId}
+            AND c.shop_id = ${shopId}
+            AND o.shop_id = ${shopId}
+            ${dateFilter}
         GROUP BY c.id, c.name
         ORDER BY c.name
     `);
@@ -59,9 +63,10 @@ async function fetchSalesOverview(range: SalesOverviewRange) {
 
 export async function getDashboardStats() {
     try {
-        await requirePermission("dashboard.view");
+        const { shopId } = await requirePermission("dashboard.view");
 
         const lowStockWhere = {
+            shopId,
             isActive: true,
             stockQuantity: { lte: prisma.product.fields.minimumStock },
         };
@@ -83,17 +88,18 @@ export async function getDashboardStats() {
             lowStockItems,
             lowStockCount,
         ] = await Promise.all([
-            prisma.product.count(),
-            prisma.category.count(),
-            prisma.customer.count(),
-            prisma.order.count(),
+            prisma.product.count({ where: { shopId } }),
+            prisma.category.count({ where: { shopId } }),
+            prisma.customer.count({ where: { shopId } }),
+            prisma.order.count({ where: { shopId } }),
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
-                where: { status: "completed" },
+                where: { shopId, status: "completed" },
             }),
             prisma.order.aggregate({
                 _sum: { remainingBalance: true },
                 where: {
+                    shopId,
                     customerId: { not: null },
                     remainingBalance: { gt: 0 },
                     status: { not: "cancelled" },
@@ -101,12 +107,14 @@ export async function getDashboardStats() {
             }),
             prisma.orderItem.aggregate({
                 _sum: { profitAmount: true },
-                where: { order: { is: { status: "completed" } } },
+                where: { shopId, order: { is: { shopId, status: "completed" } } },
             }),
             prisma.qarzLoan.aggregate({
                 _sum: { remainingAmount: true },
+                where: { shopId },
             }),
             prisma.order.findMany({
+                where: { shopId },
                 take: 5,
                 orderBy: { createdAt: "desc" },
                 select: {
@@ -119,14 +127,15 @@ export async function getDashboardStats() {
             }),
             prisma.$queryRaw`
                 SELECT
-                    strftime('%Y-%m', order_date) AS month,
+                    TO_CHAR(DATE_TRUNC('month', order_date), 'YYYY-MM') AS month,
                     SUM(total_amount) AS revenue
                 FROM orders
-                WHERE order_date >= ${sixMonthsAgo}
-                GROUP BY strftime('%Y-%m', order_date)
-                ORDER BY month
+                WHERE shop_id = ${shopId}
+                    AND order_date >= ${sixMonthsAgo}
+                GROUP BY DATE_TRUNC('month', order_date)
+                ORDER BY DATE_TRUNC('month', order_date)
             `,
-            fetchSalesOverview("10days"),
+            fetchSalesOverview("10days", shopId),
             prisma.product.findMany({
                 where: lowStockWhere,
                 orderBy: { stockQuantity: "asc" },
@@ -178,13 +187,13 @@ export async function getDashboardStats() {
 
 export async function getDailyReport(dateKey?: string) {
     try {
-        await requireAnyPermission(["dashboard.view", "reports.view"]);
+        const { shopId } = await requireAnyPermission(["dashboard.view", "reports.view"]);
         const selectedDate = dateKey ?? shopDateKey(new Date());
         const { start, end } = shopDateRange(selectedDate);
 
         const [customerPayments, standalonePayments, orders, profitItems] = await Promise.all([
             prisma.customerPayment.findMany({
-                where: { receivedAt: { gte: start, lt: end } },
+                where: { shopId, receivedAt: { gte: start, lt: end } },
                 orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
                 select: {
                     id: true,
@@ -198,6 +207,7 @@ export async function getDailyReport(dateKey?: string) {
             }),
             prisma.orderPayment.findMany({
                 where: {
+                    shopId,
                     customerPaymentId: null,
                     paidAt: { gte: start, lt: end },
                 },
@@ -218,6 +228,7 @@ export async function getDailyReport(dateKey?: string) {
             }),
             prisma.order.findMany({
                 where: {
+                    shopId,
                     orderDate: { gte: start, lt: end },
                     status: { not: "cancelled" },
                     customerId: { not: null },
@@ -228,19 +239,22 @@ export async function getDailyReport(dateKey?: string) {
                     orderNumber: true,
                     totalAmount: true,
                     paidAmount: true,
+                    commissionAmount: true,
                     remainingBalance: true,
                     orderDate: true,
                     customer: { select: { name: true } },
                     payments: {
-                        where: { notes: "Payment at order creation" },
+                        where: { shopId, notes: "Payment at order creation" },
                         select: { amount: true },
                     },
                 },
             }),
             prisma.orderItem.findMany({
                 where: {
+                    shopId,
                     order: {
                         is: {
+                            shopId,
                             status: "completed",
                             orderDate: { gte: start, lt: end },
                         },
@@ -292,10 +306,11 @@ export async function getDailyReport(dateKey?: string) {
 
         const todayCash = payments.reduce((sum, payment) => sum + payment.amount, 0);
         const newUdhaar = orders.reduce((sum, order) => {
-            const initialPayment = order.payments.length
-                ? order.payments.reduce((paid, payment) => paid + Number(payment.amount), 0)
-                : Number(order.remainingBalance);
-            return sum + Math.max(0, Number(order.totalAmount) - initialPayment);
+            const initialPayment = order.payments.reduce((paid, payment) => paid + Number(payment.amount), 0);
+            return sum + Math.max(
+                0,
+                Number(order.totalAmount) + Number(order.commissionAmount) - initialPayment
+            );
         }, 0);
         const products = [...productProfit.values()]
             .map((product) => ({ ...product, profit: Math.round(product.profit * 100) / 100 }))
@@ -323,11 +338,11 @@ export async function getDailyReport(dateKey?: string) {
 
 export async function getSalesOverview(range: SalesOverviewRange) {
     try {
-        await requirePermission("dashboard.view");
+        const { shopId } = await requirePermission("dashboard.view");
         if (!["10days", "1month", "3months", "all"].includes(range)) {
             throw new Error("Invalid sales overview range");
         }
-        return await fetchSalesOverview(range);
+        return await fetchSalesOverview(range, shopId);
     } catch (error) {
         console.error("Error fetching sales overview:", error);
         throw new Error("Failed to fetch sales overview");
@@ -336,7 +351,7 @@ export async function getSalesOverview(range: SalesOverviewRange) {
 
 export async function getTopSellingProducts(range: TopSellingRange, limit?: number) {
     try {
-        await requirePermission("dashboard.view");
+        const { shopId } = await requirePermission("dashboard.view");
         if (range !== "10days" && range !== "1month") {
             throw new Error("Invalid top-selling date range");
         }
@@ -350,8 +365,10 @@ export async function getTopSellingProducts(range: TopSellingRange, limit?: numb
         const totals = await prisma.orderItem.groupBy({
             by: ["productId"],
             where: {
+                shopId,
                 order: {
                     is: {
+                        shopId,
                         status: "completed",
                         orderDate: { gte: since },
                     },
@@ -363,7 +380,7 @@ export async function getTopSellingProducts(range: TopSellingRange, limit?: numb
             },
         });
         const products = await prisma.product.findMany({
-            where: { id: { in: totals.map((item) => item.productId) } },
+            where: { shopId, id: { in: totals.map((item) => item.productId) } },
             select: { id: true, name: true },
         });
         const productNames = new Map(products.map((product) => [product.id, product.name]));
@@ -385,12 +402,14 @@ export async function getTopSellingProducts(range: TopSellingRange, limit?: numb
 
 export async function getOutstandingCustomers() {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
 
         const customers = await prisma.customer.findMany({
             where: {
+                shopId,
                 orders: {
                     some: {
+                        shopId,
                         remainingBalance: { gt: 0 },
                         status: { not: "cancelled" },
                     },
@@ -401,6 +420,7 @@ export async function getOutstandingCustomers() {
                 name: true,
                 orders: {
                     where: {
+                        shopId,
                         remainingBalance: { gt: 0 },
                         status: { not: "cancelled" },
                     },
@@ -450,10 +470,10 @@ export async function getOutstandingCustomers() {
 
 export async function getProfitBreakdown() {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
 
         const items = await prisma.orderItem.findMany({
-            where: { order: { is: { status: "completed" } } },
+            where: { shopId, order: { is: { shopId, status: "completed" } } },
             orderBy: { createdAt: "desc" },
             select: {
                 id: true,
@@ -485,9 +505,9 @@ export async function getProfitBreakdown() {
 
 export async function getProductProfitBreakdown() {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
         const items = await prisma.orderItem.findMany({
-            where: { order: { is: { status: "completed" } } },
+            where: { shopId, order: { is: { shopId, status: "completed" } } },
             select: {
                 productId: true,
                 quantity: true,

@@ -41,7 +41,7 @@ interface CustomersPageClientProps {
 interface CustomerRow {
     id: string;
     name: string;
-    email: string;
+    email: string | null;
     phone: string | null;
     city: string | null;
     address: string | null;
@@ -120,7 +120,7 @@ export function CustomersPageClient({
                             >
                                 {customer.name}
                             </Link>
-                            <p className="break-all text-sm text-muted-foreground">{customer.email}</p>
+                            <p className="break-all text-sm text-muted-foreground">{customer.email || "No email"}</p>
                             {(customer.phone || customer.city) && (
                                 <p className="mt-1 break-words text-sm text-muted-foreground">
                                     {[customer.phone, customer.city].filter(Boolean).join(" · ")}
@@ -217,7 +217,7 @@ export function CustomersPageClient({
                                     </Link>
                                 </TableCell>
 
-                                <TableCell>{customer.email}</TableCell>
+                                <TableCell>{customer.email || "-"}</TableCell>
 
                                 <TableCell className="whitespace-nowrap">
                                     {customer.phone || "-"}

@@ -1,9 +1,7 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
-
-// Works with both the normal client and an interactive-transaction client.
-type Db = Pick<PrismaClient | Prisma.TransactionClient, "auditLog">;
+import type { Prisma } from "@prisma/client";
 
 export type AuditEntry = {
+    shopId: string;
     userId: string | null;
     action: string;
     entityType: string;
@@ -16,6 +14,8 @@ export type AuditEntry = {
  * Internal helper (NOT a server action, so it cannot be called from the
  * browser). Pass `tx` to make the audit row part of the same transaction.
  */
-export async function writeAuditLog(db: Db, entry: AuditEntry) {
+export async function writeAuditLog<
+    T extends { auditLog: { create: (args: { data: AuditEntry }) => unknown } },
+>(db: T, entry: AuditEntry) {
     await db.auditLog.create({ data: entry });
 }

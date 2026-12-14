@@ -28,6 +28,9 @@ function LoginPageContent() {
         if (searchParams.get("setup") === "success") {
             toast.success("Setup complete. Please sign in.");
         }
+        if (searchParams.get("error") === "shopInactive") {
+            toast.error("Shop subscription inactive or expired");
+        }
     }, [searchParams]);
 
     const {
@@ -48,13 +51,17 @@ function LoginPageContent() {
             });
 
             if (result?.error) {
-                toast.error("Invalid credentials. Please try again.");
+                toast.error(
+                    result.code === "shopInactive"
+                        ? "Shop subscription inactive or expired"
+                        : "Invalid credentials. Please try again."
+                );
             } else {
                 toast.success("Logged in successfully");
-                window.location.assign("/dashboard");
+                window.location.assign("/");
             }
 
-        } catch (error) {
+        } catch {
             toast.error("Something went wrong. Please try again.");
         } finally {
             setIsLoading(false);
@@ -102,12 +109,6 @@ function LoginPageContent() {
                                 className="text-sm text-blue-600 hover:underline dark:text-blue-400"
                             >
                                 Forgot password?
-                            </Link>
-                            <Link
-                                href="/register"
-                                className="text-sm text-blue-600 hover:underline dark:text-blue-400"
-                            >
-                                Create account
                             </Link>
                         </div>
                     </CardContent>

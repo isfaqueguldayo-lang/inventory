@@ -3,8 +3,42 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+model Shop {
+  id                    String                 @id @default(uuid())
+  name                  String
+  slug                  String                 @unique
+  phone                 String?
+  address               String?
+  isActive              Boolean                @default(true) @map("is_active")
+  expiresAt             DateTime?              @map("expires_at")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @updatedAt @map("updated_at")
+  users                 User[]
+  categories            Category[]
+  suppliers             Supplier[]
+  warehouses            Warehouse[]
+  products              Product[]
+  warehouseStocks       WarehouseStock[]
+  customers             Customer[]
+  customerPayments      CustomerPayment[]
+  shopSettings          ShopSettings?
+  orders                Order[]
+  orderItems            OrderItem[]
+  orderPayments         OrderPayment[]
+  purchases             Purchase[]
+  purchaseItems         PurchaseItem[]
+  qarzLoans             QarzLoan[]
+  qarzPayments          QarzPayment[]
+  interestTiers         InterestTier[]
+  inventoryTransactions InventoryTransaction[]
+  notifications         Notification[]
+  auditLogs             AuditLog[]
+
+  @@map("shops")
 }
 
 model SystemConfig {
@@ -37,16 +71,21 @@ model User {
   roleId        String               @map("role_id")
   permissions   Json?
   isActive      Boolean?             @default(true) @map("is_active")
+  isSuperAdmin  Boolean              @default(false) @map("is_super_admin")
+  shopId        String?              @map("shop_id")
   lastLogin     DateTime?            @map("last_login")
   createdAt     DateTime?            @default(now()) @map("created_at")
   updatedAt     DateTime?            @default(now()) @updatedAt @map("updated_at")
   auditLogs     AuditLog[]
   notifications Notification[]
   resetTokens   PasswordResetToken[]
+  shop          Shop?                @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   role          Role                 @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_users_id_shop")
   @@index([email], map: "idx_users_email")
   @@index([roleId], map: "idx_users_role")
+  @@index([shopId], map: "idx_users_shop")
   @@map("users")
 }
 
@@ -65,21 +104,27 @@ model PasswordResetToken {
 
 model Category {
   id          String     @id @default(uuid())
-  name        String     @unique
+  name        String
+  shopId      String     @map("shop_id")
   description String?
   parentId    String?    @map("parent_id")
   createdAt   DateTime?  @default(now()) @map("created_at")
   updatedAt   DateTime?  @default(now()) @updatedAt @map("updated_at")
-  parent      Category?  @relation("CategoryParent", fields: [parentId], references: [id], onUpdate: NoAction)
+  parent      Category?  @relation("CategoryParent", fields: [parentId, shopId], references: [id, shopId], onUpdate: NoAction)
   children    Category[] @relation("CategoryParent")
   products    Product[]
+  shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, name], map: "uq_categories_shop_name")
+  @@unique([id, shopId], map: "uq_categories_id_shop")
   @@index([parentId], map: "idx_categories_parent")
+  @@index([shopId], map: "idx_categories_shop")
   @@map("categories")
 }
 
 model Supplier {
   id        String     @id @default(uuid())
+  shopId    String     @map("shop_id")
   name      String
   email     String?
   phone     String?
@@ -89,13 +134,17 @@ model Supplier {
   updatedAt DateTime?  @default(now()) @updatedAt @map("updated_at")
   products  Product[]
   purchases Purchase[]
+  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_suppliers_id_shop")
   @@index([email], map: "idx_suppliers_email")
+  @@index([shopId], map: "idx_suppliers_shop")
   @@map("suppliers")
 }
 
 model Warehouse {
   id           String                 @id @default(uuid())
+  shopId       String                 @map("shop_id")
   name         String
   location     String?
   isActive     Boolean?               @default(true) @map("is_active")
@@ -104,14 +153,18 @@ model Warehouse {
   transactions InventoryTransaction[]
   products     Product[]
   stocks       WarehouseStock[]
+  shop         Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_warehouses_id_shop")
+  @@index([shopId], map: "idx_warehouses_shop")
   @@map("warehouses")
 }
 
 model Product {
   id              String                 @id @default(uuid())
+  shopId          String                 @map("shop_id")
   name            String
-  sku             String                 @unique
+  sku             String
   barcode         String?
   categoryId      String?                @map("category_id")
   supplierId      String?                @map("supplier_id")
@@ -127,12 +180,16 @@ model Product {
   updatedAt       DateTime?              @default(now()) @updatedAt @map("updated_at")
   transactions    InventoryTransaction[]
   orderItems      OrderItem[]
-  category        Category?              @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  supplier        Supplier?              @relation(fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  warehouse       Warehouse?             @relation(fields: [warehouseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  category        Category?              @relation(fields: [categoryId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  supplier        Supplier?              @relation(fields: [supplierId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  warehouse       Warehouse?             @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
   purchaseItems   PurchaseItem[]
   warehouseStocks WarehouseStock[]
+  shop            Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, sku], map: "uq_products_shop_sku")
+  @@unique([id, shopId], map: "uq_products_id_shop")
+  @@index([shopId], map: "idx_products_shop")
   @@index([categoryId], map: "idx_products_category")
   @@index([supplierId], map: "idx_products_supplier")
   @@index([warehouseId], map: "idx_products_warehouse")
@@ -141,64 +198,86 @@ model Product {
 
 model WarehouseStock {
   id          String    @id @default(uuid())
+  shopId      String    @map("shop_id")
   productId   String    @map("product_id")
   warehouseId String    @map("warehouse_id")
   quantity    Int       @default(0)
   updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
-  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  product     Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  warehouse   Warehouse @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, productId, warehouseId], map: "uq_warehouse_stock_shop_product_warehouse")
   @@unique([productId, warehouseId], map: "uq_warehouse_stock_product_warehouse")
+  @@unique([id, shopId], map: "uq_warehouse_stock_id_shop")
   @@index([warehouseId], map: "idx_warehouse_stock_warehouse")
+  @@index([shopId], map: "idx_warehouse_stock_shop")
   @@map("warehouse_stocks")
 }
 
 model Customer {
   id        String            @id @default(uuid())
+  shopId    String            @map("shop_id")
   name      String
-  email     String            @unique
+  email     String?
   phone     String?
   city      String?
   address   String?
+  walkInKey String?           @unique @map("walk_in_key")
   createdAt DateTime?         @default(now()) @map("created_at")
   updatedAt DateTime?         @default(now()) @updatedAt @map("updated_at")
   orders    Order[]
   loans     QarzLoan[]
   payments  CustomerPayment[]
+  shop      Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, email], map: "uq_customers_shop_email")
+  @@unique([id, shopId], map: "uq_customers_id_shop")
   @@index([city], map: "idx_customers_city")
+  @@index([shopId], map: "idx_customers_shop")
   @@map("customers")
 }
 
 model ShopSettings {
-  id         String   @id @default("default")
+  id         String   @id @default(uuid())
+  shopId     String   @unique @map("shop_id")
   shopName   String   @default("My Shop") @map("shop_name")
   phone      String?
   address    String?
   logoUrl    String?  @map("logo_url")
   footerNote String?  @map("footer_note")
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([shopId], map: "idx_shop_settings_shop")
   @@map("shop_settings")
 }
 
 model Order {
   id               String         @id @default(uuid())
-  orderNumber      String         @unique @map("order_number")
+  shopId           String         @map("shop_id")
+  orderNumber      String         @map("order_number")
   customerId       String?        @map("customer_id")
   totalAmount      Decimal        @map("total_amount")
   paidAmount       Decimal        @default(0) @map("paid_amount")
   remainingBalance Decimal        @default(0) @map("remaining_balance")
   taxAmount        Decimal?       @default(0) @map("tax_amount")
   discountAmount   Decimal?       @default(0) @map("discount_amount")
+  priceAdjustment  Decimal        @default(0) @map("price_adjustment")
+  commissionRate   Decimal?       @map("commission_rate")
+  commissionAmount Decimal        @default(0) @map("commission_amount")
   status           String?        @default("pending")
   orderDate        DateTime?      @default(now()) @map("order_date")
   createdAt        DateTime?      @default(now()) @map("created_at")
   updatedAt        DateTime?      @default(now()) @updatedAt @map("updated_at")
   items            OrderItem[]
   payments         OrderPayment[]
-  customer         Customer?      @relation(fields: [customerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer         Customer?      @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop             Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, orderNumber], map: "uq_orders_shop_order_number")
+  @@unique([id, shopId], map: "uq_orders_id_shop")
+  @@index([shopId], map: "idx_orders_shop")
   @@index([customerId], map: "idx_orders_cuetomer")
   @@index([orderDate], map: "idx_orders_date")
   @@index([orderNumber], map: "idx_orders_order_number")
@@ -207,17 +286,23 @@ model Order {
 
 model OrderItem {
   id            String    @id @default(uuid())
+  shopId        String    @map("shop_id")
   orderId       String    @map("order_id")
   productId     String    @map("product_id")
   quantity      Int
   unitPrice     Decimal   @map("unit_price")
+  baseUnitPrice Decimal?  @map("base_unit_price")
+  priceAdjustment Decimal @default(0) @map("price_adjustment")
   purchasePrice Decimal   @default(0) @map("purchase_price")
   profitAmount  Decimal   @default(0) @map("profit_amount")
   totalPrice    Decimal   @map("total_price")
   createdAt     DateTime? @default(now()) @map("created_at")
-  order         Order     @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  product       Product   @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order         Order     @relation(fields: [orderId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  product       Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_order_items_id_shop")
+  @@index([shopId], map: "idx_order_items_shop")
   @@index([orderId], map: "idx_order_items_order")
   @@index([productId], map: "idx_order_items_product")
   @@map("order_items")
@@ -225,15 +310,19 @@ model OrderItem {
 
 model OrderPayment {
   id                String           @id @default(uuid())
+  shopId            String           @map("shop_id")
   orderId           String           @map("order_id")
   customerPaymentId String?          @map("customer_payment_id")
   amount            Decimal
   paymentMethod     String           @default("Cash") @map("payment_method")
   paidAt            DateTime         @default(now()) @map("paid_at")
   notes             String?
-  customerPayment   CustomerPayment? @relation(fields: [customerPaymentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  order             Order            @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customerPayment   CustomerPayment? @relation(fields: [customerPaymentId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  order             Order            @relation(fields: [orderId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop              Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_order_payments_id_shop")
+  @@index([shopId], map: "idx_order_payments_shop")
   @@index([orderId], map: "idx_order_payments_order")
   @@index([customerPaymentId], map: "idx_order_payments_customer_payment")
   @@map("order_payments")
@@ -241,22 +330,27 @@ model OrderPayment {
 
 model CustomerPayment {
   id            String         @id @default(uuid())
+  shopId        String         @map("shop_id")
   customerId    String         @map("customer_id")
   amount        Decimal
   paymentMethod String         @default("Cash") @map("payment_method")
   notes         String?
   receivedAt    DateTime       @default(now()) @map("received_at")
   createdAt     DateTime       @default(now()) @map("created_at")
-  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer      Customer       @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
   orderPayments OrderPayment[]
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_customer_payments_id_shop")
   @@index([customerId, receivedAt], map: "idx_customer_payments_customer_date")
+  @@index([shopId], map: "idx_customer_payments_shop")
   @@map("customer_payments")
 }
 
 model Purchase {
   id             String         @id @default(uuid())
-  purchaseNumber String         @unique @map("purchase_number")
+  shopId         String         @map("shop_id")
+  purchaseNumber String         @map("purchase_number")
   supplierId     String?        @map("supplier_id")
   totalAmount    Decimal        @map("total_amount")
   status         String?        @default("pending")
@@ -264,8 +358,12 @@ model Purchase {
   createdAt      DateTime?      @default(now()) @map("created_at")
   updatedAt      DateTime?      @default(now()) @updatedAt @map("updated_at")
   items          PurchaseItem[]
-  supplier       Supplier?      @relation(fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supplier       Supplier?      @relation(fields: [supplierId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop           Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([shopId, purchaseNumber], map: "uq_purchases_shop_purchase_number")
+  @@unique([id, shopId], map: "uq_purchases_id_shop")
+  @@index([shopId], map: "idx_purchases_shop")
   @@index([purchaseNumber], map: "idx_purchases_purchase_number")
   @@index([supplierId], map: "idx_purchases_supplier")
   @@map("purchases")
@@ -273,6 +371,7 @@ model Purchase {
 
 model PurchaseItem {
   id           String    @id @default(uuid())
+  shopId       String    @map("shop_id")
   purchaseId   String    @map("purchase_id")
   productId    String    @map("product_id")
   quantity     Int
@@ -280,9 +379,12 @@ model PurchaseItem {
   sellingPrice Decimal?  @map("selling_price")
   totalPrice   Decimal   @map("total_price")
   createdAt    DateTime? @default(now()) @map("created_at")
-  product      Product   @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  purchase     Purchase  @relation(fields: [purchaseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  product      Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  purchase     Purchase  @relation(fields: [purchaseId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_purchase_items_id_shop")
+  @@index([shopId], map: "idx_purchase_items_shop")
   @@index([productId], map: "idx_purchase_items_product")
   @@index([purchaseId], map: "idx_purchase_items_purchase")
   @@map("purchase_items")
@@ -290,6 +392,7 @@ model PurchaseItem {
 
 model QarzLoan {
   id              String        @id @default(uuid())
+  shopId          String        @map("shop_id")
   customerId      String?       @map("customer_id")
   personName      String        @map("person_name")
   principalAmount Decimal       @map("principal_amount")
@@ -302,9 +405,12 @@ model QarzLoan {
   loanDate        DateTime      @default(now()) @map("loan_date")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at")
-  customer        Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  customer        Customer?     @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
   payments        QarzPayment[]
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_qarz_loans_id_shop")
+  @@index([shopId], map: "idx_qarz_loans_shop")
   @@index([customerId], map: "idx_qarz_loans_customer")
   @@index([loanDate], map: "idx_qarz_loans_date")
   @@map("qarz_loans")
@@ -312,30 +418,38 @@ model QarzLoan {
 
 model QarzPayment {
   id     String   @id @default(uuid())
+  shopId String   @map("shop_id")
   loanId String   @map("loan_id")
   amount Decimal
   paidAt DateTime @default(now()) @map("paid_at")
   notes  String?
-  loan   QarzLoan @relation(fields: [loanId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  loan   QarzLoan @relation(fields: [loanId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop   Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_qarz_payments_id_shop")
+  @@index([shopId], map: "idx_qarz_payments_shop")
   @@index([loanId], map: "idx_qarz_payments_loan")
   @@map("qarz_payments")
 }
 
 model InterestTier {
   id           String   @id @default(uuid())
+  shopId       String   @map("shop_id")
   minAmount    Decimal  @map("min_amount")
   maxAmount    Decimal? @map("max_amount")
   interestRate Decimal  @map("interest_rate")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([minAmount], map: "idx_interest_tiers_min_amount")
+  @@index([shopId], map: "idx_interest_tiers_shop")
   @@map("interest_tiers")
 }
 
 model InventoryTransaction {
   id              String     @id @default(uuid())
+  shopId          String     @map("shop_id")
   productId       String     @map("product_id")
   warehouseId     String?    @map("warehouse_id")
   quantity        Int
@@ -345,9 +459,12 @@ model InventoryTransaction {
   notes           String?
   reason          String?
   createdAt       DateTime?  @default(now()) @map("created_at")
-  product         Product    @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  warehouse       Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  product         Product    @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  warehouse       Warehouse? @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop            Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_inventory_transactions_id_shop")
+  @@index([shopId], map: "idx_inventory_transactions_shop")
   @@index([productId], map: "idx_inventory_product")
   @@index([referenceType, referenceId], map: "idx_inventory_reference")
   @@index([transactionType], map: "idx_inventory_type")
@@ -357,6 +474,7 @@ model InventoryTransaction {
 
 model Notification {
   id        String    @id @default(uuid())
+  shopId    String    @map("shop_id")
   userId    String    @map("user_id")
   title     String
   message   String
@@ -364,15 +482,19 @@ model Notification {
   isRead    Boolean?  @default(false) @map("is_read")
   link      String?
   createdAt DateTime? @default(now()) @map("created_at")
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user      User      @relation(fields: [userId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_notifications_id_shop")
   @@index([isRead], map: "idx_notifications_read")
   @@index([userId], map: "idx_notifications_user")
+  @@index([shopId], map: "idx_notifications_shop")
   @@map("notifications")
 }
 
 model AuditLog {
   id         String    @id @default(uuid())
+  shopId     String    @map("shop_id")
   userId     String?   @map("user_id")
   action     String
   entityType String    @map("entity_type")
@@ -382,8 +504,11 @@ model AuditLog {
   ipAddress  String?   @map("ip_address")
   userAgent  String?   @map("user_agent")
   createdAt  DateTime? @default(now()) @map("created_at")
-  user       User?     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user       User?     @relation(fields: [userId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([id, shopId], map: "uq_audit_logs_id_shop")
+  @@index([shopId], map: "idx_audit_logs_shop")
   @@index([action], map: "idx_audit_action")
   @@index([createdAt], map: "idx_audit_created")
   @@index([entityType, entityId], map: "idx_audit_entity")

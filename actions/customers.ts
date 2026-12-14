@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/rbac";
 import { revalidatePath } from "next/cache";
 import { paginateQuery } from "@/lib/pagination";
 import { writeAuditLog } from "@/lib/audit";
+import { getWalkInCustomerKey, getWalkInCustomerUpsertArgs } from "@/lib/walk-in-customer";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const paymentMethods = ["Cash", "Bank", "JazzCash", "EasyPaisa", "Other"] as const;
@@ -13,12 +14,59 @@ const paymentMethods = ["Cash", "Bank", "JazzCash", "EasyPaisa", "Other"] as con
 class CustomerPaymentError extends Error {}
 
 const customerSchema = z.object({
-    name: z.string().min(2),
-    email: z.string().email(),
-    phone: z.string().optional(),
-    city: z.string().optional(),
-    address: z.string().optional(),
+    name: z.string().trim().min(2).max(255),
+    email: z.string().trim().email().optional().or(z.literal("")),
+    phone: z.string().trim().max(50).optional(),
+    city: z.string().trim().max(255).optional(),
+    address: z.string().trim().max(2000).optional(),
 });
+
+const orderCustomerSchema = z.object({
+    name: z.string().trim().min(2).max(255),
+    phone: z.string().trim().max(50).optional().or(z.literal("")),
+});
+
+export async function getOrderCustomers() {
+    try {
+        const { shopId } = await requirePermission("orders.create");
+        await prisma.customer.upsert(getWalkInCustomerUpsertArgs(shopId));
+
+        const customers = await prisma.customer.findMany({
+            where: { shopId },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
+            select: { id: true, name: true, email: true, phone: true, walkInKey: true },
+        });
+
+        return customers.map(({ walkInKey, ...customer }) => ({
+            ...customer,
+            isWalkIn: walkInKey === getWalkInCustomerKey(shopId),
+        }));
+    } catch (error) {
+        console.error("Error fetching order customers:", error);
+        throw new Error("Failed to fetch customers");
+    }
+}
+
+export async function createOrderCustomer(input: { name: string; phone?: string }) {
+    try {
+        const { shopId } = await requirePermission("orders.create");
+        const validated = orderCustomerSchema.parse(input);
+        const customer = await prisma.customer.create({
+            data: {
+                shopId,
+                name: validated.name,
+                phone: validated.phone || null,
+            },
+            select: { id: true, name: true, email: true, phone: true },
+        });
+
+        revalidatePath("/dashboard/customers");
+        return { ...customer, isWalkIn: false };
+    } catch (error) {
+        console.error("Error creating order customer:", error);
+        throw new Error("Failed to create customer");
+    }
+}
 
 export async function getCustomers() {
     try {
@@ -123,7 +171,29 @@ export async function getCustomer(id: string) {
             throw new Error("Customer not found");
         }
 
-        return customer;
+        return {
+            ...customer,
+            orders: customer.orders.map((order) => ({
+                ...order,
+                totalAmount: Number(order.totalAmount),
+                paidAmount: Number(order.paidAmount),
+                remainingBalance: Number(order.remainingBalance),
+                taxAmount: order.taxAmount === null ? null : Number(order.taxAmount),
+                discountAmount: order.discountAmount === null ? null : Number(order.discountAmount),
+                priceAdjustment: Number(order.priceAdjustment),
+                commissionRate: order.commissionRate === null ? null : Number(order.commissionRate),
+                commissionAmount: Number(order.commissionAmount),
+                items: order.items.map((item) => ({
+                    ...item,
+                    unitPrice: Number(item.unitPrice),
+                    baseUnitPrice: item.baseUnitPrice === null ? null : Number(item.baseUnitPrice),
+                    priceAdjustment: Number(item.priceAdjustment),
+                    purchasePrice: Number(item.purchasePrice),
+                    profitAmount: Number(item.profitAmount),
+                    totalPrice: Number(item.totalPrice),
+                })),
+            })),
+        };
     } catch (error) {
         console.error("Error fetching customer:", error);
         throw new Error("Failed to fetch customer");
@@ -330,6 +400,7 @@ export async function receiveCustomerPayment(input: {
 
             const payment = await tx.customerPayment.create({
                 data: {
+                    shopId: user.shopId,
                     customerId: validated.customerId,
                     amount,
                     paymentMethod: validated.paymentMethod,
@@ -355,6 +426,7 @@ export async function receiveCustomerPayment(input: {
                 }
                 await tx.orderPayment.create({
                     data: {
+                        shopId: user.shopId,
                         orderId: order.id,
                         customerPaymentId: payment.id,
                         amount: allocation,
@@ -371,6 +443,7 @@ export async function receiveCustomerPayment(input: {
             }
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "customer.payment",
                 entityType: "customer",
@@ -407,23 +480,25 @@ export async function receiveCustomerPayment(input: {
 
 export async function createCustomer(data: z.infer<typeof customerSchema>) {
     try {
-        await requirePermission("customers.manage");
+        const { shopId } = await requirePermission("customers.manage");
 
         const validated = customerSchema.parse(data);
 
-        // Check if email exists
-        const existingCustomer = await prisma.customer.findUnique({
-            where: { email: validated.email },
-        });
-
-        if (existingCustomer) {
-            throw new Error("Customer with this email already exists");
+        const email = validated.email || null;
+        if (email) {
+            const existingCustomer = await prisma.customer.findFirst({
+                where: { email },
+            });
+            if (existingCustomer) {
+                throw new Error("Customer with this email already exists");
+            }
         }
 
         const customer = await prisma.customer.create({
             data: {
+                shopId,
                 name: validated.name,
-                email: validated.email,
+                email,
                 phone: validated.phone || null,
                 city: validated.city || null,
                 address: validated.address || null,
@@ -446,12 +521,21 @@ export async function updateCustomer(
         await requirePermission("customers.manage");
 
         const validated = customerSchema.parse(data);
+        const email = validated.email || null;
+        if (email) {
+            const existingCustomer = await prisma.customer.findFirst({
+                where: { email, id: { not: id } },
+            });
+            if (existingCustomer) {
+                throw new Error("Customer with this email already exists");
+            }
+        }
 
         const customer = await prisma.customer.update({
             where: { id },
             data: {
                 name: validated.name,
-                email: validated.email,
+                email,
                 phone: validated.phone || null,
                 city: validated.city || null,
                 address: validated.address || null,
@@ -479,8 +563,14 @@ export async function deleteCustomer(id: string) {
             throw new Error("Cannot delete customer with associated orders");
         }
 
-        await prisma.customer.delete({
-            where: { id },
+        await prisma.$transaction(async (tx) => {
+            await tx.qarzLoan.updateMany({
+                where: { customerId: id },
+                data: { customerId: null },
+            });
+            await tx.customer.delete({
+                where: { id },
+            });
         });
 
         revalidatePath("/dashboard/customers");

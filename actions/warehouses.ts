@@ -96,12 +96,13 @@ export async function getWarehouse(id: string) {
 
 export async function createWarehouse(data: z.infer<typeof warehouseSchema>) {
     try {
-        await requirePermission("warehouses.manage");
+        const { shopId } = await requirePermission("warehouses.manage");
 
         const validated = warehouseSchema.parse(data);
 
         const warehouse = await prisma.warehouse.create({
             data: {
+                shopId,
                 name: validated.name,
                 location: validated.location || null,
                 isActive: validated.isActive,

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
     Select,
     SelectContent,
@@ -22,12 +23,13 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover";
 import { createOrder } from "@/actions/orders";
-import { getCustomers } from "@/actions/customers";
+import { createOrderCustomer, getOrderCustomers } from "@/actions/customers";
 import { getProducts } from "@/actions/products";
 
 const orderItemSchema = z.object({
     productId: z.string().min(1, "Product is required"),
     quantity: z.number().min(1, "Quantity must be at least 1"),
+    unitPrice: z.number().min(0, "Unit price cannot be negative"),
 });
 
 const orderSchema = z.object({
@@ -36,9 +38,12 @@ const orderSchema = z.object({
     taxAmount: z.number().min(0).default(0),
     discountAmount: z.number().min(0).default(0),
     amountPaid: z.number().min(0),
+    commissionType: z.enum(["percentage", "fixed"]),
+    commissionValue: z.number().min(0).max(99_999_999.99),
 });
 
 type OrderFormData = z.infer<typeof orderSchema>;
+const round2 = (value: number) => Math.round(value * 100) / 100;
 
 interface OrderFormProps {
     onSuccess?: (order?: {
@@ -49,6 +54,9 @@ interface OrderFormProps {
         remainingBalance: number;
         taxAmount: number;
         discountAmount: number;
+        priceAdjustment: number;
+        commissionRate: number | null;
+        commissionAmount: number;
         status: string | null;
         orderDate: Date | string | null;
         customer: { id: string; name: string } | null;
@@ -56,6 +64,8 @@ interface OrderFormProps {
             id: string;
             quantity: number;
             unitPrice: number;
+            baseUnitPrice: number | null;
+            priceAdjustment: number;
             totalPrice: number;
             product: {
                 id: string;
@@ -68,7 +78,13 @@ interface OrderFormProps {
     }) => void;
 }
 
-type OrderCustomer = { id: string; name: string; email: string };
+type OrderCustomer = {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    isWalkIn: boolean;
+};
 type OrderProduct = {
     id: string;
     name: string;
@@ -82,6 +98,10 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
     const [loading, setLoading] = useState(false);
     const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
     const [customerSearch, setCustomerSearch] = useState("");
+    const [quickCustomerOpen, setQuickCustomerOpen] = useState(false);
+    const [quickCustomerName, setQuickCustomerName] = useState("");
+    const [quickCustomerPhone, setQuickCustomerPhone] = useState("");
+    const [quickCustomerLoading, setQuickCustomerLoading] = useState(false);
     const submitLocked = useRef(false);
     const [customers, setCustomers] = useState<OrderCustomer[]>([]);
     const [products, setProducts] = useState<OrderProduct[]>([]);
@@ -101,10 +121,12 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
         resolver: zodResolver(orderSchema),
         defaultValues: {
             customerId: "",
-            items: [{ productId: "", quantity: 1 }],
+            items: [{ productId: "", quantity: 1, unitPrice: 0 }],
             taxAmount: 0,
             discountAmount: 0,
             amountPaid: 0,
+            commissionType: "fixed",
+            commissionValue: 0,
         },
     });
 
@@ -117,36 +139,56 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
     const watchTax = watch("taxAmount");
     const watchDiscount = watch("discountAmount");
     const watchAmountPaid = watch("amountPaid");
-    const selectedCustomer = customers.find((customer) => customer.id === watch("customerId"));
+    const watchCustomerId = watch("customerId");
+    const watchCommissionType = watch("commissionType");
+    const watchCommissionValue = watch("commissionValue");
+    const selectedCustomer = customers.find((customer) => customer.id === watchCustomerId);
     const filteredCustomers = customers.filter((customer) => {
         const query = customerSearch.trim().toLocaleLowerCase();
-        return !query || `${customer.name} ${customer.email}`.toLocaleLowerCase().includes(query);
+        return !query || `${customer.name} ${customer.email ?? ""} ${customer.phone ?? ""}`.toLocaleLowerCase().includes(query);
     });
+    const currentPriceAdjustment = round2((watchItems ?? []).reduce((sum, item) => {
+        const product = products.find((candidate) => candidate.id === item.productId);
+        if (!product) return sum;
+        return sum + ((item.unitPrice ?? 0) - product.sellingPrice) * item.quantity;
+    }, 0));
+    const baseRemainingBalance = round2(Math.max(0, total - (watchAmountPaid || 0)));
+    const commissionAmount = baseRemainingBalance > 0
+        ? round2(watchCommissionType === "percentage"
+            ? baseRemainingBalance * (watchCommissionValue || 0) / 100
+            : watchCommissionValue || 0)
+        : 0;
+    const finalRemainingBalance = round2(baseRemainingBalance + commissionAmount);
 
     useEffect(() => {
         const fetchData = async () => {
             try {
                 const [customersData, productsData] = await Promise.all([
-                    getCustomers(),
+                    getOrderCustomers(),
                     getProducts(),
                 ]);
                 setCustomers(customersData);
                 setProducts(productsData);
+                setValue("customerId", customersData.find((customer) => customer.isWalkIn)?.id ?? "", {
+                    shouldDirty: false,
+                });
             } catch (error) {
                 console.error("Failed to fetch form data:", error);
+                toast({
+                    title: "Unable to load order form",
+                    description: "Refresh the page and try again.",
+                    variant: "destructive",
+                });
             }
         };
         fetchData();
-    }, []);
+    }, [setValue]);
 
     useEffect(() => {
         // Calculate subtotal
         let subtotalCalc = 0;
         watchItems?.forEach((item) => {
-            const product = products.find((p) => p.id === item.productId);
-            if (product) {
-                subtotalCalc += product.sellingPrice * (item.quantity || 0);
-            }
+            subtotalCalc += (item.unitPrice || 0) * (item.quantity || 0);
         });
         setSubtotal(subtotalCalc);
 
@@ -200,7 +242,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                 description: "Order created successfully",
             });
             onSuccess?.(result.order);
-        } catch (error) {
+        } catch {
             toast({
                 title: "Error",
                 description: "Failed to create order",
@@ -209,6 +251,31 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
         } finally {
             setLoading(false);
             submitLocked.current = false;
+        }
+    };
+
+    const createQuickCustomer = async () => {
+        if (quickCustomerLoading) return;
+        try {
+            setQuickCustomerLoading(true);
+            const customer = await createOrderCustomer({
+                name: quickCustomerName,
+                phone: quickCustomerPhone,
+            });
+            setCustomers((current) => [customer, ...current]);
+            setValue("customerId", customer.id, { shouldDirty: true, shouldValidate: true });
+            setQuickCustomerName("");
+            setQuickCustomerPhone("");
+            setQuickCustomerOpen(false);
+            toast({ title: "Customer added", description: customer.name });
+        } catch (error) {
+            toast({
+                title: "Unable to add customer",
+                description: error instanceof Error ? error.message : "Please try again.",
+                variant: "destructive",
+            });
+        } finally {
+            setQuickCustomerLoading(false);
         }
     };
 
@@ -260,8 +327,9 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
             const emptyIndex = watchItems?.findIndex((item) => !item.productId) ?? -1;
             if (emptyIndex >= 0) {
                 setValue(`items.${emptyIndex}.productId`, product.id, { shouldDirty: true, shouldValidate: true });
+                setValue(`items.${emptyIndex}.unitPrice`, product.sellingPrice, { shouldDirty: true, shouldValidate: true });
             } else {
-                append({ productId: product.id, quantity: 1 });
+                append({ productId: product.id, quantity: 1, unitPrice: product.sellingPrice });
             }
         }
 
@@ -273,98 +341,145 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             <div className="space-y-2">
                 <Label htmlFor="customerId">Customer</Label>
-                <Popover
-                    open={customerPickerOpen}
-                    onOpenChange={(open) => {
-                        setCustomerPickerOpen(open);
-                        if (open) setCustomerSearch("");
-                    }}
-                >
-                    <PopoverTrigger asChild>
-                        <Button
-                            type="button"
-                            id="customerId"
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={customerPickerOpen}
-                            aria-controls="customer-options"
-                            className="h-10 w-full justify-between font-normal"
+                <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                        <Popover
+                            open={customerPickerOpen}
+                            onOpenChange={(open) => {
+                                setCustomerPickerOpen(open);
+                                if (open) setCustomerSearch("");
+                            }}
                         >
-                            <span className="truncate text-left">
-                                {selectedCustomer
-                                    ? `${selectedCustomer.name} (${selectedCustomer.email})`
-                                    : "Select customer (optional)"}
-                            </span>
-                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                        align="start"
-                        className="z-[60] w-[320px] max-w-[calc(100vw-2rem)] p-2"
+                            <PopoverTrigger asChild>
+                                <Button
+                                    type="button"
+                                    id="customerId"
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={customerPickerOpen}
+                                    aria-controls="customer-options"
+                                    className="h-10 w-full justify-between font-normal"
+                                >
+                                    <span className="truncate text-left">
+                                        {selectedCustomer
+                                            ? `${selectedCustomer.name}${selectedCustomer.isWalkIn ? " (Walk-in)" : ""}`
+                                            : "Select customer"}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent
+                                align="start"
+                                className="z-[60] w-[320px] max-w-[calc(100vw-2rem)] p-2"
+                            >
+                                <div className="relative">
+                                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                    <Input
+                                        autoFocus
+                                        aria-label="Search customers by name, phone, or email"
+                                        placeholder="Search name or phone..."
+                                        value={customerSearch}
+                                        onChange={(event) => setCustomerSearch(event.target.value)}
+                                        onKeyDown={(event) => {
+                                            if (event.key === "Enter") event.preventDefault();
+                                        }}
+                                        className="pl-9"
+                                    />
+                                </div>
+                                <div
+                                    id="customer-options"
+                                    role="listbox"
+                                    aria-label="Customers"
+                                    className="max-h-60 overflow-y-auto"
+                                >
+                                    {filteredCustomers.map((customer) => {
+                                        const isSelected = customer.id === watchCustomerId;
+                                        return (
+                                            <button
+                                                key={customer.id}
+                                                type="button"
+                                                role="option"
+                                                aria-selected={isSelected}
+                                                onClick={() => {
+                                                    setValue("customerId", customer.id, { shouldDirty: true, shouldValidate: true });
+                                                    setCustomerPickerOpen(false);
+                                                }}
+                                                className="flex w-full items-center rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
+                                            >
+                                                <Check className={`mr-2 h-4 w-4 shrink-0 ${isSelected ? "opacity-100" : "opacity-0"}`} />
+                                                <span className="min-w-0">
+                                                    <span className="block truncate">
+                                                        {customer.name}{customer.isWalkIn ? " (Walk-in)" : ""}
+                                                    </span>
+                                                    <span className="block truncate text-xs text-muted-foreground">
+                                                        {customer.isWalkIn ? "Default cash customer" : customer.phone || customer.email || "No contact details"}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                    {filteredCustomers.length === 0 && (
+                                        <p className="px-2 py-4 text-center text-sm text-muted-foreground">
+                                            No customers found.
+                                        </p>
+                                    )}
+                                </div>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 shrink-0"
+                        aria-expanded={quickCustomerOpen}
+                        aria-controls="quick-customer-form"
+                        onClick={() => setQuickCustomerOpen((open) => !open)}
                     >
-                        <div className="relative">
-                            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Plus className="mr-1 h-4 w-4" />
+                        <span className="hidden sm:inline">New customer</span>
+                        <span className="sm:hidden">New</span>
+                    </Button>
+                </div>
+                {quickCustomerOpen && (
+                    <div id="quick-customer-form" className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="quick-customer-name">Name *</Label>
                             <Input
+                                id="quick-customer-name"
+                                value={quickCustomerName}
+                                onChange={(event) => setQuickCustomerName(event.target.value)}
+                                maxLength={255}
                                 autoFocus
-                                aria-label="Search customers by name or email"
-                                placeholder="Search name or email..."
-                                value={customerSearch}
-                                onChange={(event) => setCustomerSearch(event.target.value)}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter") event.preventDefault();
-                                }}
-                                className="pl-9"
                             />
                         </div>
-                        <div
-                            id="customer-options"
-                            role="listbox"
-                            aria-label="Customers"
-                            className="max-h-60 overflow-y-auto"
-                        >
-                            <button
-                                type="button"
-                                role="option"
-                                aria-selected={!watch("customerId")}
-                                onClick={() => {
-                                    setValue("customerId", "", { shouldDirty: true, shouldValidate: true });
-                                    setCustomerPickerOpen(false);
-                                }}
-                                className="flex w-full items-center rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-                            >
-                                <Check className={`mr-2 h-4 w-4 ${!watch("customerId") ? "opacity-100" : "opacity-0"}`} />
-                                No customer (walk-in)
-                            </button>
-                            {filteredCustomers.map((customer) => {
-                                const isSelected = customer.id === watch("customerId");
-                                return (
-                                    <button
-                                        key={customer.id}
-                                        type="button"
-                                        role="option"
-                                        aria-selected={isSelected}
-                                        onClick={() => {
-                                            setValue("customerId", customer.id, { shouldDirty: true, shouldValidate: true });
-                                            setCustomerPickerOpen(false);
-                                        }}
-                                        className="flex w-full items-center rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-                                    >
-                                        <Check className={`mr-2 h-4 w-4 shrink-0 ${isSelected ? "opacity-100" : "opacity-0"}`} />
-                                        <span className="min-w-0">
-                                            <span className="block truncate">{customer.name}</span>
-                                            <span className="block truncate text-xs text-muted-foreground">{customer.email}</span>
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                            {filteredCustomers.length === 0 && (
-                                <p className="px-2 py-4 text-center text-sm text-muted-foreground">
-                                    No customers found.
-                                </p>
-                            )}
+                        <div className="space-y-1.5">
+                            <Label htmlFor="quick-customer-phone">Phone (optional)</Label>
+                            <Input
+                                id="quick-customer-phone"
+                                value={quickCustomerPhone}
+                                onChange={(event) => setQuickCustomerPhone(event.target.value)}
+                                maxLength={50}
+                            />
                         </div>
-                    </PopoverContent>
-                </Popover>
+                        <div className="flex gap-2">
+                            <Button
+                                type="button"
+                                disabled={quickCustomerLoading || quickCustomerName.trim().length < 2}
+                                onClick={createQuickCustomer}
+                            >
+                                {quickCustomerLoading ? "Adding..." : "Add"}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                disabled={quickCustomerLoading}
+                                onClick={() => setQuickCustomerOpen(false)}
+                            >
+                                Cancel
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </div>
 
             <div className="space-y-2">
@@ -400,7 +515,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => append({ productId: "", quantity: 1 })}
+                        onClick={() => append({ productId: "", quantity: 1, unitPrice: 0 })}
                     >
                         <Plus className="h-4 w-4 mr-2" />
                         Add Item
@@ -417,7 +532,14 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                                 <Label>Product</Label>
                                 <Select
                                     value={watchItems?.[index]?.productId || ""}
-                                    onValueChange={(value) => setValue(`items.${index}.productId`, value, { shouldValidate: true })}
+                                    onValueChange={(value) => {
+                                        const product = products.find((candidate) => candidate.id === value);
+                                        setValue(`items.${index}.productId`, value, { shouldValidate: true });
+                                        setValue(`items.${index}.unitPrice`, product?.sellingPrice ?? 0, {
+                                            shouldDirty: true,
+                                            shouldValidate: true,
+                                        });
+                                    }}
                                 >
                                     <SelectTrigger className="w-full">
                                         <SelectValue placeholder="Select product" />
@@ -462,15 +584,30 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                                 </div>
 
                                 <div className="sm:col-span-2 space-y-1.5">
-                                    <Label>Price</Label>
+                                    <Label>Unit price</Label>
                                     <Input
-                                        type="text"
-                                        disabled
-                                        value={
-                                            products.find((p) => p.id === watchItems?.[index]?.productId)
-                                                ?.sellingPrice?.toFixed(2) || "0.00"
-                                        }
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        disabled={!watchItems?.[index]?.productId}
+                                        {...register(`items.${index}.unitPrice`, {
+                                            setValueAs: (value) => value === "" || Number.isNaN(Number(value)) ? 0 : Number(value),
+                                        })}
                                     />
+                                    {(() => {
+                                        const product = products.find((candidate) => candidate.id === watchItems?.[index]?.productId);
+                                        const adjustment = product
+                                            ? round2(((watchItems?.[index]?.unitPrice ?? 0) - product.sellingPrice) * (watchItems?.[index]?.quantity ?? 0))
+                                            : 0;
+                                        return adjustment !== 0 ? (
+                                            <Badge variant={adjustment > 0 ? "warning" : "secondary"}>
+                                                {adjustment > 0 ? "+" : "-"}Rs. {Math.abs(adjustment).toFixed(2)} adjustment
+                                            </Badge>
+                                        ) : null;
+                                    })()}
+                                    {errors.items?.[index]?.unitPrice && (
+                                        <p className="text-xs text-red-500">{errors.items[index]?.unitPrice?.message}</p>
+                                    )}
                                 </div>
                             </div>
 
@@ -536,6 +673,12 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                     <span>Discount:</span>
                     <span>-Rs {(watchDiscount || 0).toFixed(2)}</span>
                 </div>
+                {currentPriceAdjustment !== 0 && (
+                    <div className="flex justify-between">
+                        <span>Price adjustment:</span>
+                        <span>{currentPriceAdjustment > 0 ? "+" : "-"}Rs. {Math.abs(currentPriceAdjustment).toFixed(2)}</span>
+                    </div>
+                )}
                 <div className="flex justify-between text-lg font-bold">
                     <span>Total:</span>
                     <span>Rs {total.toFixed(2)}</span>
@@ -559,12 +702,60 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                         <p className="text-sm text-red-500">{errors.amountPaid.message}</p>
                     )}
                 </div>
-                <div className="flex items-end justify-between border rounded-md px-3 py-2 text-sm">
-                    <span>Remaining Balance (Udhaar)</span>
-                    <span className="font-semibold">
-                        Rs {Math.max(0, total - (watchAmountPaid || 0)).toFixed(2)}
-                    </span>
+            </div>
+
+            {baseRemainingBalance > 0 && (
+                <div className="space-y-3 rounded-md border p-3">
+                    <p className="text-sm font-medium">Add Commission on Remaining Balance (optional)</p>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="commissionType">Commission type</Label>
+                            <select
+                                id="commissionType"
+                                value={watchCommissionType}
+                                onChange={(event) => setValue("commissionType", event.target.value as "percentage" | "fixed")}
+                                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            >
+                                <option value="fixed">Fixed Rs.</option>
+                                <option value="percentage">Percentage (%)</option>
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label htmlFor="commissionValue">
+                                Commission {watchCommissionType === "percentage" ? "(%)" : "(Rs.)"}
+                            </Label>
+                            <Input
+                                id="commissionValue"
+                                type="number"
+                                min="0"
+                                max={watchCommissionType === "percentage" ? 100 : 99_999_999.99}
+                                step="0.01"
+                                {...register("commissionValue", {
+                                    setValueAs: (value) => value === "" || Number.isNaN(Number(value)) ? 0 : Number(value),
+                                })}
+                            />
+                        </div>
+                    </div>
+                    {commissionAmount > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                            Commission: Rs. {commissionAmount.toFixed(2)}
+                        </p>
+                    )}
                 </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+                <div>
+                    <p className="font-medium">Remaining Balance / Udhaar</p>
+                    {commissionAmount > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                            Base Rs. {baseRemainingBalance.toFixed(2)} + Commission Rs. {commissionAmount.toFixed(2)}
+                        </p>
+                    )}
+                </div>
+                <span className="font-semibold text-red-600">
+                    Rs. {finalRemainingBalance.toFixed(2)}
+                </span>
             </div>
 
             <div className="flex justify-end">

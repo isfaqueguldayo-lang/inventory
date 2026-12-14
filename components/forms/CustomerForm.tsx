@@ -15,7 +15,7 @@ import { createCustomer, updateCustomer } from "@/actions/customers";
 
 const customerSchema = z.object({
     name: z.string().min(2, "Name must be at least 2 characters"),
-    email: z.string().email("Invalid email"),
+    email: z.string().email("Invalid email").or(z.literal("")),
     phone: z.string().optional(),
     city: z.string().optional(),
     address: z.string().optional(),
@@ -24,7 +24,14 @@ const customerSchema = z.object({
 type CustomerFormData = z.infer<typeof customerSchema>;
 
 interface CustomerFormProps {
-    customer?: any;
+    customer?: {
+        id: string;
+        name: string;
+        email: string | null;
+        phone: string | null;
+        city: string | null;
+        address: string | null;
+    } | null;
     onSuccess?: () => void;
 }
 
@@ -43,13 +50,21 @@ export function CustomerForm({
         formState: { errors },
     } = useForm<CustomerFormData>({
         resolver: zodResolver(customerSchema),
-        defaultValues: customer || {
-            name: "",
-            email: "",
-            phone: "",
-            city: "",
-            address: "",
-        },
+        defaultValues: customer
+            ? {
+                name: customer.name,
+                email: customer.email ?? "",
+                phone: customer.phone ?? "",
+                city: customer.city ?? "",
+                address: customer.address ?? "",
+            }
+            : {
+                name: "",
+                email: "",
+                phone: "",
+                city: "",
+                address: "",
+            },
     });
 
     const onSubmit = async (data: CustomerFormData) => {
@@ -73,7 +88,7 @@ export function CustomerForm({
             }
 
             onSuccess?.();
-        } catch (error) {
+        } catch {
             toast({
                 title: "Error",
                 description: "Failed to save customer",
@@ -96,7 +111,7 @@ export function CustomerForm({
             </div>
 
             <div className="space-y-2">
-                <Label htmlFor="email">Email *</Label>
+                <Label htmlFor="email">Email (optional)</Label>
                 <Input
                     id="email"
                     type="email"

@@ -170,12 +170,12 @@ export async function getProduct(id: string) {
 
 export async function createProduct(data: z.infer<typeof productSchema>) {
     try {
-        await requirePermission("products.manage");
+        const { shopId } = await requirePermission("products.manage");
 
         const validated = productSchema.parse(data);
 
         // Check if SKU is unique
-        const existingProduct = await prisma.product.findUnique({
+        const existingProduct = await prisma.product.findFirst({
             where: { sku: validated.sku },
         });
 
@@ -186,6 +186,7 @@ export async function createProduct(data: z.infer<typeof productSchema>) {
         const product = await prisma.$transaction(async (tx) => {
             const created = await tx.product.create({
                 data: {
+                    shopId,
                     name: validated.name,
                     sku: validated.sku,
                     barcode: validated.barcode,
@@ -201,10 +202,11 @@ export async function createProduct(data: z.infer<typeof productSchema>) {
                     isActive: validated.isActive,
                 },
             });
-            await addWarehouseStock(tx, created.id, created.warehouseId, created.stockQuantity ?? 0);
+            await addWarehouseStock(tx, shopId, created.id, created.warehouseId, created.stockQuantity ?? 0);
             if ((created.stockQuantity ?? 0) > 0) {
                 await tx.inventoryTransaction.create({
                     data: {
+                        shopId,
                         productId: created.id,
                         warehouseId: created.warehouseId,
                         quantity: created.stockQuantity ?? 0,
@@ -306,7 +308,7 @@ export async function deleteProduct(id: string) {
 
 export async function updateStock(productId: string, quantity: number) {
     try {
-        await requirePermission("inventory.adjust");
+        const { shopId } = await requirePermission("inventory.adjust");
         const adjustment = z.object({
             productId: z.string().uuid(),
             quantity: z.number().int().refine((value) => value !== 0),
@@ -321,6 +323,7 @@ export async function updateStock(productId: string, quantity: number) {
             }
             await ensurePrimaryWarehouseStock(
                 tx,
+                shopId,
                 existing.id,
                 existing.warehouseId,
                 currentQuantity
@@ -328,6 +331,7 @@ export async function updateStock(productId: string, quantity: number) {
             const allocations = adjustment.quantity < 0
                 ? await deductWarehouseStock(
                     tx,
+                    shopId,
                     existing.id,
                     -adjustment.quantity,
                     existing.warehouseId,
@@ -340,10 +344,11 @@ export async function updateStock(productId: string, quantity: number) {
             });
             if (updated.count !== 1) throw new ProductError("Product stock changed. Refresh and retry.");
             if (adjustment.quantity > 0) {
-                await addWarehouseStock(tx, existing.id, existing.warehouseId, adjustment.quantity);
+                await addWarehouseStock(tx, shopId, existing.id, existing.warehouseId, adjustment.quantity);
             }
             await tx.inventoryTransaction.createMany({
                 data: allocations.map((allocation) => ({
+                    shopId,
                     productId: existing.id,
                     warehouseId: allocation.warehouseId,
                     quantity: adjustment.quantity > 0 ? allocation.quantity : -allocation.quantity,

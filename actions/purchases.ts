@@ -221,17 +221,23 @@ export async function createPurchase(data: z.infer<typeof purchaseSchema>) {
         const purchase = await prisma.$transaction(async (tx) => {
             const created = await tx.purchase.create({
                 data: {
+                    shopId: user.shopId,
                     purchaseNumber,
                     supplierId,
                     totalAmount,
                     status: "pending",
                     items: {
                         create: validated.items.map((item) => ({
-                            productId: item.productId,
                             quantity: item.quantity,
                             unitPrice: item.unitPrice,
                             ...(item.sellingPrice === null ? {} : { sellingPrice: item.sellingPrice }),
                             totalPrice: round2(item.quantity * item.unitPrice),
+                            product: {
+                                connect: {
+                                    id_shopId: { id: item.productId, shopId: user.shopId },
+                                },
+                            },
+                            shop: { connect: { id: user.shopId } },
                         })),
                     },
                 },
@@ -241,6 +247,7 @@ export async function createPurchase(data: z.infer<typeof purchaseSchema>) {
             });
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "purchase.create",
                 entityType: "purchase",
@@ -314,6 +321,7 @@ export async function updatePurchase(id: string, data: z.infer<typeof purchaseSc
         });
 
         await writeAuditLog(prisma, {
+            shopId: user.shopId,
             userId: user.id,
             action: "purchase.update",
             entityType: "purchase",
@@ -344,6 +352,7 @@ export async function deletePurchase(id: string) {
             await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
             await tx.purchase.delete({ where: { id } });
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "purchase.delete",
                 entityType: "purchase",
@@ -395,6 +404,7 @@ export async function receivePurchase(id: string) {
                 if (!product) throw new UserError("A purchased product no longer exists");
                 await ensurePrimaryWarehouseStock(
                     tx,
+                    user.shopId,
                     product.id,
                     product.warehouseId,
                     product.stockQuantity ?? 0
@@ -408,10 +418,11 @@ export async function receivePurchase(id: string) {
                     },
                 });
                 if (stockUpdated.count !== 1) throw new UserError("Product stock changed. Refresh and retry.");
-                await addWarehouseStock(tx, product.id, product.warehouseId, item.quantity);
+                await addWarehouseStock(tx, user.shopId, product.id, product.warehouseId, item.quantity);
 
                 await tx.inventoryTransaction.create({
                     data: {
+                        shopId: user.shopId,
                         productId: item.productId,
                         warehouseId: product.warehouseId,
                         quantity: item.quantity,
@@ -424,6 +435,7 @@ export async function receivePurchase(id: string) {
             }
 
             await writeAuditLog(tx, {
+                shopId: user.shopId,
                 userId: user.id,
                 action: "purchase.receive",
                 entityType: "purchase",
@@ -472,6 +484,7 @@ export async function cancelPurchase(id: string) {
         }
 
         await writeAuditLog(prisma, {
+            shopId: user.shopId,
             userId: user.id,
             action: "purchase.cancel",
             entityType: "purchase",

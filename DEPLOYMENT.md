@@ -1,45 +1,61 @@
-# Deployment (Vercel + PostgreSQL)
+# Hostinger VPS Deployment
 
-## 1. Database
-Create a PostgreSQL database (Neon, Supabase or AWS RDS) and copy the connection string.
+## Requirements
 
-## 2. Environment variables
-Set these in **Vercel -> Project -> Settings -> Environment Variables** (do NOT commit them and do NOT put them in vercel.json). See `.env.example` for the full list.
+- Hostinger VPS with a supported Node.js LTS release
+- PostgreSQL reachable from the application host
+- A domain pointed at the VPS
+
+Create a dedicated PostgreSQL database and user. Keep PostgreSQL bound to
+localhost if it runs on the same VPS; otherwise restrict network access to the
+application server.
+
+## Environment
+
+Create a production environment file outside version control and configure:
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `NEXTAUTH_SECRET` | `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | `https://your-domain.com` |
-| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | first admin account (seed refuses to run in production without a password) |
-| `ALLOW_REGISTRATION` | leave unset/`false` so strangers cannot sign up |
-| `RESEND_API_KEY` / `EMAIL_FROM` | password-reset emails |
-| `BLOB_READ_WRITE_TOKEN` | product image uploads (Vercel Blob store) |
+| `DATABASE_URL` | PostgreSQL connection string, including `?schema=public` |
+| `NEXTAUTH_SECRET` | Long random signing secret |
+| `NEXTAUTH_URL` | Public HTTPS URL, for example `https://inventory.example.com` |
+| `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | Initial platform Super Admin |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Optional password-reset email delivery |
+| `BLOB_READ_WRITE_TOKEN` | Optional product image uploads |
 
-## 3. Create tables and the first admin
-Run locally against the production DATABASE_URL (or from CI):
+Use `.env.example` as the template. Do not commit the production environment
+file or expose it through the web server.
+
+## Install and initialize
+
+From the repository directory:
 
 ```bash
-npx prisma migrate deploy      # or: npx prisma db push   (if you have no migrations yet)
-NODE_ENV=production SEED_ADMIN_PASSWORD='choose-a-strong-one' npm run db:seed
+npm ci
+npx prisma generate
+npx prisma db push
+npm run db:seed
+npm run build
 ```
 
-## 4. Deploy
-Push to Git and import the repo in Vercel. The build command is `prisma generate && next build`.
+`db push` creates the initial PostgreSQL schema. Review and back up the database
+before applying later schema changes; use versioned Prisma migrations for
+ongoing production schema evolution. The seed creates the global roles and one
+Super Admin only. It does not create sample shops or inventory data.
 
-## 5. After deploy checklist
-- Log in as the admin and change the password in Settings.
-- If the database was ever seeded with the old default (`admin@example.com` / `admin123`), change that password NOW.
-- Rotate any secret that was ever shared in a zip, chat or repo.
+## Run the application
 
-## Speed (important if your users are in Pakistan)
-The biggest cost per click is the distance between the app server, the database and the user.
-- Neon project in **us-east-1** + a user in Pakistan = roughly 250-350 ms for EVERY database query, and a page often needs several.
-- Fix: create the Neon project in **AWS Singapore (ap-southeast-1)**, restore your data (`pg_dump` then `psql`/`pg_restore`), put the new URL in `DATABASE_URL`, and set `"regions": ["sin1"]` in `vercel.json`. App and DB must be in the SAME region.
-- Neon free plan pauses the database after ~5 min idle; the first request after that takes 1-3 s. Turn off auto-suspend on a paid plan if that matters.
-- Never judge speed with `npm run dev`. Use `npm run build && npm start` (or the Vercel deployment).
+Run `npm run start` under a process manager such as systemd or PM2. Configure
+the reverse proxy (for example, Nginx) to forward HTTPS traffic to the
+application's local port and enable automatic TLS renewal. Keep the process
+manager configured to restart the app after reboots and failures.
 
-## Bill / receipt printing
-Orders -> open an order (eye icon) -> "Print receipt" or "Save PDF". The printer icon in the table row prints directly.
-In the browser print dialog: choose the thermal printer, Margins = None, Headers and footers = off, Scale = 100%.
-Set the shop name, address, phone and currency with the `NEXT_PUBLIC_*` variables in `.env.example`.
+After signing in as the Super Admin, provision shops at `/super-admin`. Shop
+Admins can then create Manager and Staff accounts from the shop's Users page.
+
+## Existing data
+
+The previous SQLite database is not migrated automatically. Before cutover,
+export and transform any existing records into PostgreSQL with a valid shop
+assignment for every tenant-scoped row. Do not run the old demo seed against a
+production database.

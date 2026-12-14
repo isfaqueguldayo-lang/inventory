@@ -84,6 +84,7 @@ export function AuditPageClient({ logs, page, pageCount, totalCount, search, ent
 
     const getActionColor = (action: string) => {
         if (action.includes("create")) return "success";
+        if (action.includes("price_override")) return "warning";
         if (action.includes("update") || action.includes("edit")) return "warning";
         if (action.includes("delete") || action.includes("remove")) return "destructive";
         if (action.includes("login")) return "info";
@@ -182,13 +183,22 @@ export function AuditPageClient({ logs, page, pageCount, totalCount, search, ent
                                         const newEntries = getAuditDataEntries(log.newData);
                                         const oldValues = new Map(oldEntries ?? []);
                                         const newValues = new Map(newEntries ?? []);
-                                        const fields = [...new Set([...oldValues.keys(), ...newValues.keys()])];
+                                        const fields = [...new Set([...oldValues.keys(), ...newValues.keys()])]
+                                            .filter((field) => field !== "priceAdjustmentLabel");
 
                                         if (fields.length === 0) return "-";
+                                        const priceAdjustmentLabel = newValues.get("priceAdjustmentLabel");
+                                        const isPriceIncrease = typeof priceAdjustmentLabel === "string" && priceAdjustmentLabel.startsWith("+");
+                                        const visibleFields = log.action === "order.price_override" ? fields : fields.slice(0, 4);
 
                                         return (
                                             <div className="max-w-72 space-y-1 text-xs">
-                                                {fields.slice(0, 4).map((field) => {
+                                                {log.action === "order.price_override" && typeof priceAdjustmentLabel === "string" && (
+                                                    <Badge variant={isPriceIncrease ? "warning" : "secondary"}>
+                                                        Price adjustment {priceAdjustmentLabel}
+                                                    </Badge>
+                                                )}
+                                                {visibleFields.map((field) => {
                                                     const hasOldValue = oldValues.has(field);
                                                     const hasNewValue = newValues.has(field);
                                                     const oldValue = formatAuditValue(oldValues.get(field));
@@ -215,7 +225,7 @@ export function AuditPageClient({ logs, page, pageCount, totalCount, search, ent
                                                         </div>
                                                     );
                                                 })}
-                                                {fields.length > 4 && (
+                                                {log.action !== "order.price_override" && fields.length > 4 && (
                                                     <span className="text-muted-foreground">
                                                         +{fields.length - 4} more
                                                     </span>
