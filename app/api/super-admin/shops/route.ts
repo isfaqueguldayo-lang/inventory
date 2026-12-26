@@ -169,7 +169,7 @@ export async function PATCH(request: NextRequest) {
                 });
                 if (!admin) throw new Error("Shop Admin user not found");
                 await tx.user.update({
-                    where: { id: admin.id },
+                    where: { id_shopId: { id: admin.id, shopId: data.shopId } },
                     data: { passwordHash: await bcrypt.hash(data.adminPassword, 10) },
                 });
             }

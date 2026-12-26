@@ -15,6 +15,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { toast } from "@/components/ui/use-toast";
+import { ReceivePaymentDialog } from "@/components/customers/ReceivePaymentDialog";
 
 type OutstandingOrder = {
     id: string;
@@ -35,7 +36,13 @@ type OutstandingCustomer = {
     orders: OutstandingOrder[];
 };
 
-export function OutstandingPageClient({ customers }: { customers: OutstandingCustomer[] }) {
+export function OutstandingPageClient({
+    customers,
+    canReceivePayments,
+}: {
+    customers: OutstandingCustomer[];
+    canReceivePayments: boolean;
+}) {
     const router = useRouter();
     const [payments, setPayments] = useState<Record<string, string>>({});
     const [savingOrder, setSavingOrder] = useState<string | null>(null);
@@ -111,6 +118,22 @@ export function OutstandingPageClient({ customers }: { customers: OutstandingCus
                                 <span className="font-bold">Rs {customer.totalOutstanding.toFixed(2)}</span>
                             </summary>
                             <div className="border-t p-4">
+                                {canReceivePayments && customer.totalOutstanding > 0 && (
+                                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/60 p-3">
+                                        <div>
+                                            <p className="text-sm font-medium">Customer balance recovery</p>
+                                            <p className="text-xs text-muted-foreground">Apply a payment across this customer&apos;s oldest unpaid orders.</p>
+                                        </div>
+                                        <ReceivePaymentDialog
+                                            customers={[{
+                                                id: customer.id,
+                                                name: customer.name,
+                                                totalOutstanding: customer.totalOutstanding,
+                                            }]}
+                                            triggerLabel="Receive Payment"
+                                        />
+                                    </div>
+                                )}
                                 <div className="space-y-4 xl:hidden">
                                     {customer.orders.map((order) => (
                                         <div key={order.id} className="space-y-2 rounded-lg border p-3">
