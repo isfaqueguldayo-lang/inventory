@@ -28,17 +28,18 @@ const tierSchema = z.object({
 
 export async function getQarzData() {
     try {
-        await requirePermission("qarz.view");
+        const { shopId } = await requirePermission("qarz.view");
 
         const [loans, tiers] = await Promise.all([
             prisma.qarzLoan.findMany({
+                where: { shopId },
                 include: {
                     customer: { select: { name: true } },
                     payments: { orderBy: { paidAt: "desc" } },
                 },
                 orderBy: [{ loanDate: "desc" }, { createdAt: "desc" }],
             }),
-            prisma.interestTier.findMany({ orderBy: { minAmount: "asc" } }),
+            prisma.interestTier.findMany({ where: { shopId }, orderBy: { minAmount: "asc" } }),
         ]);
 
         return {
@@ -76,10 +77,18 @@ export async function createQarzLoan(data: z.infer<typeof loanSchema>) {
         if (principalAmount <= 0) throw new Error("Loan amount must be greater than zero");
         const loanDate = validated.loanDate ? new Date(validated.loanDate) : new Date();
         if (Number.isNaN(loanDate.getTime())) throw new Error("Invalid loan date");
+        if (validated.customerId) {
+            const customer = await prisma.customer.findFirst({
+                where: { id: validated.customerId, shopId: user.shopId },
+                select: { id: true },
+            });
+            if (!customer) throw new Error("Customer not found");
+        }
 
         const loan = await prisma.$transaction(async (tx) => {
             const tier = await tx.interestTier.findFirst({
                 where: {
+                    shopId: user.shopId,
                     minAmount: { lte: principalAmount },
                     OR: [
                         { maxAmount: null },
@@ -140,14 +149,16 @@ export async function recordQarzPayment(loanId: string, amount: number) {
         if (paymentAmount <= 0) throw new Error("Payment must be greater than zero");
 
         await prisma.$transaction(async (tx) => {
-            const loan = await tx.qarzLoan.findUnique({ where: { id: loanId } });
+            const loan = await tx.qarzLoan.findUnique({
+                where: { id_shopId: { id: loanId, shopId: user.shopId } },
+            });
             if (!loan) throw new Error("Qarz record not found");
             const remainingAmount = Number(loan.remainingAmount);
             if (paymentAmount > remainingAmount) {
                 throw new Error("Payment cannot exceed the remaining amount");
             }
             const updated = await tx.qarzLoan.updateMany({
-                where: { id: loanId, remainingAmount: loan.remainingAmount },
+                where: { id: loanId, shopId: user.shopId, remainingAmount: loan.remainingAmount },
                 data: {
                     paidAmount: { increment: paymentAmount },
                     remainingAmount: { decrement: paymentAmount },
@@ -194,15 +205,15 @@ export async function saveInterestTier(data: z.infer<typeof tierSchema>) {
             throw new Error("Upper amount must be greater than lower amount");
         }
         if (tier.id) {
-            await prisma.interestTier.update({
-                where: { id: tier.id },
+            const updated = await prisma.interestTier.updateMany({
+                where: { id: tier.id, shopId },
                 data: {
-                    shopId,
                     minAmount,
                     maxAmount,
                     interestRate,
                 },
             });
+            if (updated.count !== 1) throw new Error("Interest tier not found");
         } else {
             await prisma.interestTier.create({
                 data: {
@@ -228,8 +239,9 @@ export async function saveInterestTier(data: z.infer<typeof tierSchema>) {
 
 export async function deleteInterestTier(id: string) {
     try {
-        await requirePermission("qarz.manage");
-        await prisma.interestTier.delete({ where: { id } });
+        const { shopId } = await requirePermission("qarz.manage");
+        const deleted = await prisma.interestTier.deleteMany({ where: { id, shopId } });
+        if (deleted.count !== 1) throw new Error("Interest tier not found");
         revalidatePath("/dashboard/qarz");
         return { ok: true as const };
     } catch (error) {

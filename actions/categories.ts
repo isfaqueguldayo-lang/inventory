@@ -13,9 +13,10 @@ const categorySchema = z.object({
 
 export async function getcategories() {
     try {
-        await requirePermission("categories.view");
+        const { shopId } = await requirePermission("categories.view");
 
         const categories = await prisma.category.findMany({
+            where: { shopId },
             include: {
                 _count: {
                     select: { products: true },
@@ -35,12 +36,12 @@ export async function getcategories() {
 
 export async function getCategoriesPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("categories.view");
+        const { shopId } = await requirePermission("categories.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
-            ? { name: { contains: search } }
-            : {};
+            ? { shopId, name: { contains: search } }
+            : { shopId };
         const pageResult = await paginateQuery({
             page: input.page,
             pageSize,
@@ -92,12 +93,12 @@ export async function updatecategory(
     data: z.infer<typeof categorySchema>
 ) {
     try {
-        await requirePermission("categories.manage");
+        const { shopId } = await requirePermission("categories.manage");
 
         const validated = categorySchema.parse(data);
 
         const category = await prisma.category.update({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             data: {
                 name: validated.name,
                 description: validated.description,
@@ -114,11 +115,11 @@ export async function updatecategory(
 
 export async function deletecategory(id: string) {
     try {
-        await requirePermission("categories.manage");
+        const { shopId } = await requirePermission("categories.manage");
 
         // Check if FolderTree has products
         const products = await prisma.product.count({
-            where: { categoryId: id },
+            where: { categoryId: id, shopId },
         });
 
         if (products > 0) {
@@ -126,7 +127,7 @@ export async function deletecategory(id: string) {
         }
 
         await prisma.category.delete({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
         });
 
         revalidatePath("/dashboard/categories");

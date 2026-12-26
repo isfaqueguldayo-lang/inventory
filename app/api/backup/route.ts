@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { apiPermissionGuard } from "@/lib/rbac";
+import { apiGuard, requireRole } from "@/lib/rbac";
 
 const columns = [
     "record_type",
@@ -26,12 +26,14 @@ function csvCell(value: unknown): string {
 }
 
 export async function GET() {
-    const denied = await apiPermissionGuard("backup.download");
+    const denied = await apiGuard("Admin");
     if (denied) return denied;
 
     try {
+        const { shopId } = await requireRole("Admin");
         const [customers, products, orders, customerPayments, legacyPayments] = await Promise.all([
             prisma.customer.findMany({
+                where: { shopId },
                 orderBy: { name: "asc" },
                 select: {
                     id: true,
@@ -51,6 +53,7 @@ export async function GET() {
                 },
             }),
             prisma.product.findMany({
+                where: { shopId },
                 orderBy: { name: "asc" },
                 select: {
                     id: true,
@@ -64,6 +67,7 @@ export async function GET() {
                 },
             }),
             prisma.order.findMany({
+                where: { shopId },
                 orderBy: { createdAt: "asc" },
                 select: {
                     id: true,
@@ -85,6 +89,7 @@ export async function GET() {
                 },
             }),
             prisma.customerPayment.findMany({
+                where: { shopId },
                 orderBy: { receivedAt: "asc" },
                 select: {
                     id: true,
@@ -99,7 +104,7 @@ export async function GET() {
                 },
             }),
             prisma.orderPayment.findMany({
-                where: { customerPaymentId: null },
+                where: { shopId, customerPaymentId: null },
                 orderBy: { paidAt: "asc" },
                 select: {
                     id: true,
@@ -139,7 +144,7 @@ export async function GET() {
             rows.push([
                 "product", product.id, product.sku, "", product.name, "", product.barcode,
                 `Purchase Rs ${product.purchasePrice}; selling Rs ${product.sellingPrice}; minimum stock ${product.minimumStock ?? 0}`,
-                product.stockQuantity ?? 0, "", "", "", "", "",
+                Number(product.stockQuantity ?? 0), "", "", "", "", "",
             ]);
         }
 
@@ -149,7 +154,7 @@ export async function GET() {
                 "", order.customer?.name, "",                 `Status: ${order.status || "pending"}; ${order.items.map((item) =>
                     `${item.product.name} (${item.product.sku}) x ${item.quantity} @ Rs ${item.unitPrice}`,
                 ).join("; ")}`,
-                order.items.reduce((sum, item) => sum + item.quantity, 0),
+                order.items.reduce((sum, item) => sum + Number(item.quantity), 0),
                 Number(order.totalAmount).toFixed(2), Number(order.paidAmount).toFixed(2),
                 order.status === "cancelled" ? "0.00" : Number(order.remainingBalance).toFixed(2),
                 "", "",

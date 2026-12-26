@@ -1,20 +1,14 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
+import { useSession } from "next-auth/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toast } from "@/components/ui/use-toast";
 import { Barcode, Check, ChevronsUpDown, Plus, Search, Trash2 } from "lucide-react";
 import {
@@ -28,8 +22,11 @@ import { getProducts } from "@/actions/products";
 
 const orderItemSchema = z.object({
     productId: z.string().min(1, "Product is required"),
-    quantity: z.number().min(1, "Quantity must be at least 1"),
-    unitPrice: z.number().min(0, "Unit price cannot be negative"),
+    quantity: z.string()
+        .trim()
+        .regex(/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/, "Enter a valid quantity with up to 3 decimal places")
+        .transform(Number)
+        .pipe(z.number().positive("Quantity must be greater than 0")),
 });
 
 const orderSchema = z.object({
@@ -95,6 +92,7 @@ type OrderProduct = {
 };
 
 export function OrderForm({ onSuccess }: OrderFormProps) {
+    const { data: session } = useSession();
     const [loading, setLoading] = useState(false);
     const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
     const [customerSearch, setCustomerSearch] = useState("");
@@ -102,26 +100,23 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
     const [quickCustomerName, setQuickCustomerName] = useState("");
     const [quickCustomerPhone, setQuickCustomerPhone] = useState("");
     const [quickCustomerLoading, setQuickCustomerLoading] = useState(false);
-    const submitLocked = useRef(false);
     const [customers, setCustomers] = useState<OrderCustomer[]>([]);
     const [products, setProducts] = useState<OrderProduct[]>([]);
     const [scanCode, setScanCode] = useState("");
     const scanInputRef = useRef<HTMLInputElement>(null);
-    const [subtotal, setSubtotal] = useState(0);
-    const [total, setTotal] = useState(0);
 
     const {
         register,
         handleSubmit,
         control,
         setValue,
-        watch,
-        formState: { errors, dirtyFields },
+        setError,
+        formState: { errors, dirtyFields, isSubmitting },
     } = useForm<z.input<typeof orderSchema>, unknown, OrderFormData>({
         resolver: zodResolver(orderSchema),
         defaultValues: {
             customerId: "",
-            items: [{ productId: "", quantity: 1, unitPrice: 0 }],
+            items: [{ productId: "", quantity: "1" }],
             taxAmount: 0,
             discountAmount: 0,
             amountPaid: 0,
@@ -135,23 +130,28 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
         name: "items",
     });
 
-    const watchItems = watch("items");
-    const watchTax = watch("taxAmount");
-    const watchDiscount = watch("discountAmount");
-    const watchAmountPaid = watch("amountPaid");
-    const watchCustomerId = watch("customerId");
-    const watchCommissionType = watch("commissionType");
-    const watchCommissionValue = watch("commissionValue");
+    const watchItems = useWatch({ control, name: "items" });
+    const watchTax = useWatch({ control, name: "taxAmount" });
+    const watchDiscount = useWatch({ control, name: "discountAmount" });
+    const watchAmountPaid = useWatch({ control, name: "amountPaid" });
+    const watchCustomerId = useWatch({ control, name: "customerId" });
+    const watchCommissionType = useWatch({ control, name: "commissionType" });
+    const watchCommissionValue = useWatch({ control, name: "commissionValue" });
+    const isStaff = session?.user?.role === "Staff";
     const selectedCustomer = customers.find((customer) => customer.id === watchCustomerId);
     const filteredCustomers = customers.filter((customer) => {
         const query = customerSearch.trim().toLocaleLowerCase();
         return !query || `${customer.name} ${customer.email ?? ""} ${customer.phone ?? ""}`.toLocaleLowerCase().includes(query);
     });
-    const currentPriceAdjustment = round2((watchItems ?? []).reduce((sum, item) => {
-        const product = products.find((candidate) => candidate.id === item.productId);
-        if (!product) return sum;
-        return sum + ((item.unitPrice ?? 0) - product.sellingPrice) * item.quantity;
-    }, 0));
+    const subtotal = round2((watchItems ?? []).reduce(
+        (sum, item) => {
+            const product = products.find((candidate) => candidate.id === item.productId);
+            return sum + (product?.sellingPrice ?? 0) * (Number.parseFloat(item.quantity) || 0);
+        },
+        0
+    ));
+    const staffDiscountLimit = round2(subtotal * 0.05);
+    const total = round2(subtotal + (watchTax || 0) - (watchDiscount || 0));
     const baseRemainingBalance = round2(Math.max(0, total - (watchAmountPaid || 0)));
     const commissionAmount = baseRemainingBalance > 0
         ? round2(watchCommissionType === "percentage"
@@ -185,27 +185,41 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
     }, [setValue]);
 
     useEffect(() => {
-        // Calculate subtotal
-        let subtotalCalc = 0;
-        watchItems?.forEach((item) => {
-            subtotalCalc += (item.unitPrice || 0) * (item.quantity || 0);
-        });
-        setSubtotal(subtotalCalc);
-
-        // Calculate total with tax and discount
-        const tax = watchTax || 0;
-        const discount = watchDiscount || 0;
-        setTotal(subtotalCalc + tax - discount);
-    }, [watchItems, watchTax, watchDiscount, products]);
-
-    useEffect(() => {
         if (!dirtyFields.amountPaid) {
             setValue("amountPaid", Math.max(0, total), { shouldValidate: true });
         }
     }, [dirtyFields.amountPaid, setValue, total]);
 
     const onSubmit = async (data: OrderFormData) => {
-        if (submitLocked.current) return;
+        if (isSubmitting) return;
+        const quantitiesByProduct = new Map<string, number>();
+        for (const item of data.items) {
+            quantitiesByProduct.set(
+                item.productId,
+                (quantitiesByProduct.get(item.productId) ?? 0) + item.quantity
+            );
+        }
+        let exceedsStock = false;
+        data.items.forEach((item, index) => {
+            const product = products.find((candidate) => candidate.id === item.productId);
+            const requestedQuantity = quantitiesByProduct.get(item.productId) ?? item.quantity;
+            if (product && requestedQuantity > (product.stockQuantity ?? 0)) {
+                setError(`items.${index}.quantity`, {
+                    type: "validate",
+                    message: `Only ${product.stockQuantity ?? 0} units of ${product.name} are in stock.`,
+                });
+                exceedsStock = true;
+            }
+        });
+        if (exceedsStock) return;
+        if (isStaff && round2(data.discountAmount) > staffDiscountLimit) {
+            toast({
+                title: "Discount exceeds Staff limit",
+                description: `Staff can discount up to 5% of the subtotal (Rs. ${staffDiscountLimit.toFixed(2)}).`,
+                variant: "destructive",
+            });
+            return;
+        }
         if (data.amountPaid > Math.round(total * 100) / 100) {
             toast({
                 title: "Amount paid exceeds total",
@@ -222,7 +236,6 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
             });
             return;
         }
-        submitLocked.current = true;
         try {
             setLoading(true);
             const result = await createOrder({
@@ -250,7 +263,6 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
             });
         } finally {
             setLoading(false);
-            submitLocked.current = false;
         }
     };
 
@@ -312,7 +324,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
 
         const existingIndex = watchItems?.findIndex((item) => item.productId === product.id) ?? -1;
         if (existingIndex >= 0) {
-            const currentQuantity = watchItems?.[existingIndex]?.quantity || 0;
+            const currentQuantity = Number.parseFloat(watchItems?.[existingIndex]?.quantity ?? "") || 0;
             if (currentQuantity >= (product.stockQuantity ?? 0)) {
                 toast({
                     title: "Insufficient stock",
@@ -320,16 +332,15 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                     variant: "destructive",
                 });
             } else {
-                setValue(`items.${existingIndex}.quantity`, currentQuantity + 1, { shouldDirty: true, shouldValidate: true });
+                setValue(`items.${existingIndex}.quantity`, String(currentQuantity + 1), { shouldDirty: true, shouldValidate: true });
                 toast({ title: "Product quantity updated", description: product.name });
             }
         } else {
             const emptyIndex = watchItems?.findIndex((item) => !item.productId) ?? -1;
             if (emptyIndex >= 0) {
                 setValue(`items.${emptyIndex}.productId`, product.id, { shouldDirty: true, shouldValidate: true });
-                setValue(`items.${emptyIndex}.unitPrice`, product.sellingPrice, { shouldDirty: true, shouldValidate: true });
             } else {
-                append({ productId: product.id, quantity: 1, unitPrice: product.sellingPrice });
+                append({ productId: product.id, quantity: "1" });
             }
         }
 
@@ -515,7 +526,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => append({ productId: "", quantity: 1, unitPrice: 0 })}
+                        onClick={() => append({ productId: "", quantity: "1" })}
                     >
                         <Plus className="h-4 w-4 mr-2" />
                         Add Item
@@ -530,35 +541,25 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                         >
                             <div className="sm:col-span-6 space-y-1.5">
                                 <Label>Product</Label>
-                                <Select
+                                <SearchableSelect
+                                    id={`product-${index}`}
                                     value={watchItems?.[index]?.productId || ""}
+                                    placeholder="Select product"
+                                    searchPlaceholder="Search products by name, SKU, or barcode..."
+                                    options={products.map((product) => ({
+                                        value: product.id,
+                                        label: `${product.name} (Rs ${product.sellingPrice.toFixed(2)}) - ${
+                                            (product.stockQuantity ?? 0) > 0
+                                                ? `${product.stockQuantity} in stock`
+                                                : "out of stock"
+                                        }`,
+                                        searchValue: `${product.name} ${product.sku} ${product.barcode ?? ""}`,
+                                        disabled: (product.stockQuantity ?? 0) <= 0,
+                                    }))}
                                     onValueChange={(value) => {
-                                        const product = products.find((candidate) => candidate.id === value);
                                         setValue(`items.${index}.productId`, value, { shouldValidate: true });
-                                        setValue(`items.${index}.unitPrice`, product?.sellingPrice ?? 0, {
-                                            shouldDirty: true,
-                                            shouldValidate: true,
-                                        });
                                     }}
-                                >
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue placeholder="Select product" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {products.map((product) => (
-                                            <SelectItem
-                                                key={product.id}
-                                                value={product.id}
-                                                disabled={(product.stockQuantity ?? 0) <= 0}
-                                            >
-                                                {product.name} (Rs {product.sellingPrice.toFixed(2)}) -{" "}
-                                                {(product.stockQuantity ?? 0) > 0
-                                                    ? `${product.stockQuantity} in stock`
-                                                    : "out of stock"}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                />
                                 {errors.items?.[index]?.productId && (
                                     <p className="text-xs text-red-500">
                                         {errors.items[index]?.productId?.message}
@@ -570,12 +571,32 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                                 <div className="sm:col-span-3 space-y-1.5">
                                     <Label>Quantity</Label>
                                     <Input
-                                        type="number"
-                                        min="1"
-                                        {...register(`items.${index}.quantity`, {
-                                            setValueAs: (v) => (v === "" ? 1 : Number(v)),
-                                        })}
+                                        type="text"
+                                        inputMode="decimal"
+                                        {...register(`items.${index}.quantity`)}
                                     />
+                                    <div className="flex flex-wrap gap-1">
+                                        {[
+                                            { label: "250g", quantity: "0.25" },
+                                            { label: "500g", quantity: "0.5" },
+                                            { label: "1kg", quantity: "1" },
+                                            { label: "2kg", quantity: "2" },
+                                        ].map((weight) => (
+                                            <Button
+                                                key={weight.label}
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 px-2 text-xs"
+                                                onClick={() => setValue(`items.${index}.quantity`, weight.quantity, {
+                                                    shouldDirty: true,
+                                                    shouldValidate: true,
+                                                })}
+                                            >
+                                                {weight.label}
+                                            </Button>
+                                        ))}
+                                    </div>
                                     {errors.items?.[index]?.quantity && (
                                         <p className="text-xs text-red-500">
                                             {errors.items[index]?.quantity?.message}
@@ -589,25 +610,12 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                                         type="number"
                                         min="0"
                                         step="0.01"
-                                        disabled={!watchItems?.[index]?.productId}
-                                        {...register(`items.${index}.unitPrice`, {
-                                            setValueAs: (value) => value === "" || Number.isNaN(Number(value)) ? 0 : Number(value),
-                                        })}
+                                        readOnly
+                                        disabled
+                                        tabIndex={-1}
+                                        value={products.find((product) => product.id === watchItems?.[index]?.productId)?.sellingPrice ?? ""}
+                                        aria-label="Catalog unit price"
                                     />
-                                    {(() => {
-                                        const product = products.find((candidate) => candidate.id === watchItems?.[index]?.productId);
-                                        const adjustment = product
-                                            ? round2(((watchItems?.[index]?.unitPrice ?? 0) - product.sellingPrice) * (watchItems?.[index]?.quantity ?? 0))
-                                            : 0;
-                                        return adjustment !== 0 ? (
-                                            <Badge variant={adjustment > 0 ? "warning" : "secondary"}>
-                                                {adjustment > 0 ? "+" : "-"}Rs. {Math.abs(adjustment).toFixed(2)} adjustment
-                                            </Badge>
-                                        ) : null;
-                                    })()}
-                                    {errors.items?.[index]?.unitPrice && (
-                                        <p className="text-xs text-red-500">{errors.items[index]?.unitPrice?.message}</p>
-                                    )}
                                 </div>
                             </div>
 
@@ -653,10 +661,16 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                         type="number"
                         step="0.01"
                         min="0"
+                        max={isStaff ? staffDiscountLimit : undefined}
                         {...register("discountAmount", {
                             setValueAs: (v) => (v === "" || Number.isNaN(Number(v)) ? 0 : Number(v)),
                         })}
                     />
+                    {isStaff && (
+                        <p className="text-xs text-muted-foreground">
+                            Staff limit: 5% of subtotal (Rs. {staffDiscountLimit.toFixed(2)}).
+                        </p>
+                    )}
                 </div>
             </div>
 
@@ -673,12 +687,6 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
                     <span>Discount:</span>
                     <span>-Rs {(watchDiscount || 0).toFixed(2)}</span>
                 </div>
-                {currentPriceAdjustment !== 0 && (
-                    <div className="flex justify-between">
-                        <span>Price adjustment:</span>
-                        <span>{currentPriceAdjustment > 0 ? "+" : "-"}Rs. {Math.abs(currentPriceAdjustment).toFixed(2)}</span>
-                    </div>
-                )}
                 <div className="flex justify-between text-lg font-bold">
                     <span>Total:</span>
                     <span>Rs {total.toFixed(2)}</span>
@@ -746,7 +754,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
 
             <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                 <div>
-                    <p className="font-medium">Remaining Balance / Udhaar</p>
+                    <p className="font-medium">Remaining Balance</p>
                     {commissionAmount > 0 && (
                         <p className="text-xs text-muted-foreground">
                             Base Rs. {baseRemainingBalance.toFixed(2)} + Commission Rs. {commissionAmount.toFixed(2)}
@@ -759,7 +767,7 @@ export function OrderForm({ onSuccess }: OrderFormProps) {
             </div>
 
             <div className="flex justify-end">
-                <Button type="submit" disabled={loading} className="w-full sm:w-auto">
+                <Button type="submit" disabled={loading || isSubmitting} className="w-full sm:w-auto">
                     {loading ? "Creating..." : "Create Order"}
                 </Button>
             </div>

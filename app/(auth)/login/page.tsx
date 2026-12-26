@@ -54,6 +54,8 @@ function LoginPageContent() {
                 toast.error(
                     result.code === "shopInactive"
                         ? "Shop subscription inactive or expired"
+                        : result.code === "rateLimited"
+                            ? "Too many failed login attempts. Please wait for the 15-minute lockout window to expire before trying again."
                         : "Invalid credentials. Please try again."
                 );
             } else {

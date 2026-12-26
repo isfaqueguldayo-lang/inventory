@@ -176,7 +176,7 @@ export function OrdersPageClient({
                                 <div>
                                     <p className="font-bold text-base">Rs {order.totalAmount.toFixed(2)}</p>
                                     <p className={`text-xs ${order.remainingBalance > 0 ? "text-red-600" : "text-emerald-600"}`}>
-                                        Udhaar: Rs {order.remainingBalance.toFixed(2)}
+                                        Remaining Balance: Rs {order.remainingBalance.toFixed(2)}
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap items-center justify-end gap-1">
@@ -248,7 +248,7 @@ export function OrdersPageClient({
                             <TableHead>Customer</TableHead>
                             <TableHead>Date</TableHead>
                             <TableHead>Total</TableHead>
-                            <TableHead>Remaining Balance (Udhaar)</TableHead>
+                            <TableHead>Remaining Balance</TableHead>
                             <TableHead>Status</TableHead>
                             <TableHead className="text-right">Actions</TableHead>
                         </TableRow>
@@ -431,7 +431,7 @@ export function OrdersPageClient({
                                     <p className="font-medium">Rs {selectedOrder.paidAmount.toFixed(2)}</p>
                                 </div>
                                 <div>
-                                    <p className="text-sm text-gray-500">Balance / Udhaar</p>
+                                    <p className="text-sm text-gray-500">Remaining Balance</p>
                                     <p className="font-medium text-red-600">Rs {selectedOrder.remainingBalance.toFixed(2)}</p>
                                 </div>
                             </div>

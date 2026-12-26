@@ -86,7 +86,7 @@ export async function updateProfile(data: z.infer<typeof updateProfileSchema>) {
         }
 
         await prisma.user.update({
-            where: { id: user.id },
+            where: { id: user.id, shopId: user.shopId },
             data: {
                 name: validated.name,
                 email: normalizedEmail,
@@ -115,7 +115,7 @@ export async function changePassword(
         const validated = changePasswordSchema.parse(data);
 
         const user = await prisma.user.findUnique({
-            where: { id: current.id },
+            where: { id: current.id, shopId: current.shopId },
         });
 
         if (!user) {
@@ -134,7 +134,7 @@ export async function changePassword(
         const newHash = await bcrypt.hash(validated.newPassword, 10);
 
         await prisma.user.update({
-            where: { id: user.id },
+            where: { id: user.id, shopId: current.shopId },
             data: { passwordHash: newHash },
         });
 

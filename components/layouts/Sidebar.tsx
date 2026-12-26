@@ -59,9 +59,8 @@ const menuItems: MenuItem[] = [
         module: "products",
     },
 
-    // ✅ Categories page ko Boxes naam se show karo
     {
-        title: "Boxes",
+        title: "Categories",
         icon: Box,
         href: "/dashboard/categories",
         module: "categories",

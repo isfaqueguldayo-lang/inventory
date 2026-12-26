@@ -366,9 +366,10 @@ export function InventoryPageClient({ transactions, canAdjustStock, page, pageCo
                             <Input
                                 id="quantity"
                                 type="number"
-                                min="1"
+                                min="0.001"
+                                step="any"
                                 value={adjustmentQuantity}
-                                onChange={(e) => setAdjustmentQuantity(parseInt(e.target.value) || 0)}
+                                onChange={(e) => setAdjustmentQuantity(Number.parseFloat(e.target.value) || 0)}
                             />
                         </div>
 

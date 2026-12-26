@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/use-toast";
+import { getSavedReceiptWidth, printPaymentReceipt } from "@/lib/receipt";
 
 const paymentMethods = ["Cash", "Bank", "JazzCash", "EasyPaisa", "Other"] as const;
 
@@ -36,6 +37,7 @@ export function ReceivePaymentDialog({
     const [amount, setAmount] = useState("");
     const [paymentMethod, setPaymentMethod] = useState<(typeof paymentMethods)[number]>("Cash");
     const [notes, setNotes] = useState("");
+    const [printAfterSaving, setPrintAfterSaving] = useState(false);
     const [saving, setSaving] = useState(false);
     const selectedCustomer = customers.find((customer) => customer.id === customerId);
 
@@ -64,6 +66,15 @@ export function ReceivePaymentDialog({
                 return;
             }
 
+            if (printAfterSaving) {
+                printPaymentReceipt({
+                    customerName: selectedCustomer.name,
+                    amount: parsedAmount,
+                    paymentMethod,
+                    note: notes.trim(),
+                    receivedAt: new Date(),
+                }, getSavedReceiptWidth());
+            }
             toast({ title: "Payment received", description: "Customer balance and ledger have been updated." });
             setAmount("");
             setNotes("");
@@ -173,6 +184,15 @@ export function ReceivePaymentDialog({
                             disabled={saving}
                         />
                     </div>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={printAfterSaving}
+                            onChange={(event) => setPrintAfterSaving(event.target.checked)}
+                            disabled={saving}
+                        />
+                        Print payment receipt after saving
+                    </label>
                     <Button
                         type="submit"
                         className="w-full"

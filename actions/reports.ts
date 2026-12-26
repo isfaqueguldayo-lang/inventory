@@ -36,10 +36,11 @@ function isRevenueReport(data: ReportData): data is RevenueReportData {
 
 export async function generateSalesReport(period: "daily" | "weekly" | "monthly") {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
 
         const orders = await prisma.order.findMany({
             where: {
+                shopId,
                 orderDate: {
                     gte: getPeriodStart(period),
                 },
@@ -80,9 +81,10 @@ export async function generateSalesReport(period: "daily" | "weekly" | "monthly"
 
 export async function generateInventoryReport() {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
 
         const products = await prisma.product.findMany({
+            where: { shopId },
             select: {
                 id: true,
                 name: true,
@@ -102,6 +104,8 @@ export async function generateInventoryReport() {
             ...p,
             purchasePrice: Number(p.purchasePrice),
             sellingPrice: Number(p.sellingPrice),
+            stockQuantity: Number(p.stockQuantity ?? 0),
+            minimumStock: Number(p.minimumStock ?? 0),
         }));
 
         const lowStockItems = serializedProducts.filter(
@@ -127,10 +131,11 @@ export async function generateInventoryReport() {
 
 export async function generateRevenueReport(period: "daily" | "weekly" | "monthly") {
     try {
-        await requirePermission("reports.view");
+        const { shopId } = await requirePermission("reports.view");
 
         const orders = await prisma.order.findMany({
             where: {
+                shopId,
                 status: "completed",
                 orderDate: { gte: getPeriodStart(period) },
             },

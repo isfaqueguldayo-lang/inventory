@@ -14,9 +14,10 @@ const warehouseSchema = z.object({
 
 export async function getWarehouses() {
     try {
-        await requirePermission("warehouses.view");
+        const { shopId } = await requirePermission("warehouses.view");
 
         const warehouses = await prisma.warehouse.findMany({
+            where: { shopId },
             include: {
                 _count: {
                     select: { products: true },
@@ -36,17 +37,18 @@ export async function getWarehouses() {
 
 export async function getWarehousesPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("warehouses.view");
+        const { shopId } = await requirePermission("warehouses.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
             ? {
+                shopId,
                 OR: [
                     { name: { contains: search } },
                     { location: { contains: search } },
                 ],
             }
-            : {};
+            : { shopId };
         const pageResult = await paginateQuery({
             page: input.page,
             pageSize,
@@ -74,10 +76,10 @@ export async function getWarehousesPage(input: { page: number; search?: string }
 
 export async function getWarehouse(id: string) {
     try {
-        await requirePermission("warehouses.view");
+        const { shopId } = await requirePermission("warehouses.view");
 
         const warehouse = await prisma.warehouse.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             include: {
                 products: true,
             },
@@ -122,12 +124,12 @@ export async function updateWarehouse(
     data: z.infer<typeof warehouseSchema>
 ) {
     try {
-        await requirePermission("warehouses.manage");
+        const { shopId } = await requirePermission("warehouses.manage");
 
         const validated = warehouseSchema.parse(data);
 
         const warehouse = await prisma.warehouse.update({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             data: {
                 name: validated.name,
                 location: validated.location || null,
@@ -145,12 +147,12 @@ export async function updateWarehouse(
 
 export async function deleteWarehouse(id: string) {
     try {
-        await requirePermission("warehouses.manage");
+        const { shopId } = await requirePermission("warehouses.manage");
 
         const [products, stocks, transactions] = await Promise.all([
-            prisma.product.count({ where: { warehouseId: id } }),
-            prisma.warehouseStock.count({ where: { warehouseId: id, quantity: { gt: 0 } } }),
-            prisma.inventoryTransaction.count({ where: { warehouseId: id } }),
+            prisma.product.count({ where: { warehouseId: id, shopId } }),
+            prisma.warehouseStock.count({ where: { warehouseId: id, shopId, quantity: { gt: 0 } } }),
+            prisma.inventoryTransaction.count({ where: { warehouseId: id, shopId } }),
         ]);
 
         if (products > 0 || stocks > 0 || transactions > 0) {
@@ -158,7 +160,7 @@ export async function deleteWarehouse(id: string) {
         }
 
         await prisma.warehouse.delete({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
         });
 
         revalidatePath("/dashboard/warehouses");

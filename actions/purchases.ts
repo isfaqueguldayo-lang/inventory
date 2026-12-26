@@ -11,14 +11,25 @@ import { addWarehouseStock, ensurePrimaryWarehouseStock } from "@/lib/warehouse-
 
 const purchaseItemSchema = z.object({
     productId: z.string(),
-    quantity: z.number().int().min(1),
+    quantity: z.number()
+        .positive()
+        .refine((quantity) => Number(quantity.toFixed(3)) === quantity, "Quantity supports up to 3 decimal places"),
     unitPrice: z.number().min(0),
     sellingPrice: z.number().min(0),
 });
 
 const purchaseSchema = z.object({
     supplierId: z.string().optional(),
+    supplierName: z.string().trim().max(200).optional(),
     items: z.array(purchaseItemSchema).min(1),
+}).superRefine((data, context) => {
+    if (data.supplierId === "other" && !data.supplierName) {
+        context.addIssue({
+            code: "custom",
+            path: ["supplierName"],
+            message: "Enter a supplier name",
+        });
+    }
 });
 
 class UserError extends Error {}
@@ -30,12 +41,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 function serializePurchase<T extends {
     totalAmount: Prisma.Decimal;
     items?: Array<{
+        quantity: Prisma.Decimal;
         unitPrice: Prisma.Decimal;
         sellingPrice: Prisma.Decimal | null;
         totalPrice: Prisma.Decimal;
         product?: {
             purchasePrice: Prisma.Decimal;
             sellingPrice: Prisma.Decimal;
+            stockQuantity?: Prisma.Decimal | null;
+            minimumStock?: Prisma.Decimal | null;
         } | null;
     }>;
 }>(purchase: T) {
@@ -44,6 +58,7 @@ function serializePurchase<T extends {
         totalAmount: Number(purchase.totalAmount),
         items: purchase.items?.map((item) => ({
             ...item,
+            quantity: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
             sellingPrice: item.sellingPrice === null
                 ? (item.product ? Number(item.product.sellingPrice) : 0)
@@ -54,6 +69,12 @@ function serializePurchase<T extends {
                     ...item.product,
                     purchasePrice: Number(item.product.purchasePrice),
                     sellingPrice: Number(item.product.sellingPrice),
+                    ...(item.product.stockQuantity === undefined
+                        ? {}
+                        : { stockQuantity: Number(item.product.stockQuantity ?? 0) }),
+                    ...(item.product.minimumStock === undefined
+                        ? {}
+                        : { minimumStock: Number(item.product.minimumStock ?? 0) }),
                 }
                 : item.product,
         })),
@@ -62,9 +83,10 @@ function serializePurchase<T extends {
 
 export async function getPurchases() {
     try {
-        await requirePermission("purchases.view");
+        const { shopId } = await requirePermission("purchases.view");
 
         const purchases = await prisma.purchase.findMany({
+            where: { shopId },
             include: {
                 supplier: true,
                 items: {
@@ -88,17 +110,19 @@ export async function getPurchases() {
 
 export async function getPurchasesPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("purchases.view");
+        const { shopId } = await requirePermission("purchases.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
             ? {
+                shopId,
                 OR: [
                     { purchaseNumber: { contains: search } },
                     { supplier: { is: { name: { contains: search } } } },
+                    { supplierName: { contains: search } },
                 ],
             }
-            : {};
+            : { shopId };
         const pageResult = await paginateQuery({
             page: input.page,
             pageSize,
@@ -112,6 +136,7 @@ export async function getPurchasesPage(input: { page: number; search?: string })
                     id: true,
                     purchaseNumber: true,
                     supplierId: true,
+                    supplierName: true,
                     totalAmount: true,
                     status: true,
                     purchaseDate: true,
@@ -143,6 +168,7 @@ export async function getPurchasesPage(input: { page: number; search?: string })
                 totalAmount: Number(purchase.totalAmount),
                 items: purchase.items.map((item) => ({
                     ...item,
+                    quantity: Number(item.quantity),
                     unitPrice: Number(item.unitPrice),
                     sellingPrice: item.sellingPrice === null
                         ? Number(item.product.sellingPrice)
@@ -168,10 +194,10 @@ export async function getPurchasesPage(input: { page: number; search?: string })
 
 export async function getPurchase(id: string) {
     try {
-        await requirePermission("purchases.view");
+        const { shopId } = await requirePermission("purchases.view");
 
         const purchase = await prisma.purchase.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             include: {
                 supplier: true,
                 items: {
@@ -197,18 +223,23 @@ export async function createPurchase(data: z.infer<typeof purchaseSchema>) {
     try {
         const user = await requirePermission("purchases.manage");
         const validated = purchaseSchema.parse(data);
-        const supplierId = validated.supplierId?.trim() || null;
+        const supplierId = validated.supplierId && validated.supplierId !== "other"
+            ? validated.supplierId.trim() || null
+            : null;
+        const supplierName = validated.supplierId === "other"
+            ? validated.supplierName?.trim() || null
+            : null;
 
         const purchaseNumber = `PO-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
         // Make sure every product really exists before creating anything
         const ids = [...new Set(validated.items.map((i) => i.productId))];
-        const found = await prisma.product.count({ where: { id: { in: ids } } });
+        const found = await prisma.product.count({ where: { id: { in: ids }, shopId: user.shopId } });
         if (found !== ids.length) {
             throw new UserError("One of the products no longer exists");
         }
         if (supplierId) {
-            const supplierExists = await prisma.supplier.count({ where: { id: supplierId } });
+            const supplierExists = await prisma.supplier.count({ where: { id: supplierId, shopId: user.shopId } });
             if (!supplierExists) {
                 throw new UserError("The selected supplier no longer exists");
             }
@@ -224,6 +255,7 @@ export async function createPurchase(data: z.infer<typeof purchaseSchema>) {
                     shopId: user.shopId,
                     purchaseNumber,
                     supplierId,
+                    supplierName,
                     totalAmount,
                     status: "pending",
                     items: {
@@ -272,10 +304,15 @@ export async function updatePurchase(id: string, data: z.infer<typeof purchaseSc
     try {
         const user = await requirePermission("purchases.manage");
         const validated = purchaseSchema.parse(data);
-        const supplierId = validated.supplierId?.trim() || null;
+        const supplierId = validated.supplierId && validated.supplierId !== "other"
+            ? validated.supplierId.trim() || null
+            : null;
+        const supplierName = validated.supplierId === "other"
+            ? validated.supplierName?.trim() || null
+            : null;
 
         const purchase = await prisma.purchase.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId: user.shopId } },
             include: { items: true },
         });
         if (!purchase) throw new UserError("Purchase not found");
@@ -284,12 +321,12 @@ export async function updatePurchase(id: string, data: z.infer<typeof purchaseSc
         }
 
         const ids = [...new Set(validated.items.map((i) => i.productId))];
-        const found = await prisma.product.count({ where: { id: { in: ids } } });
+        const found = await prisma.product.count({ where: { id: { in: ids }, shopId: user.shopId } });
         if (found !== ids.length) {
             throw new UserError("One of the products no longer exists");
         }
         if (supplierId) {
-            const supplierExists = await prisma.supplier.count({ where: { id: supplierId } });
+            const supplierExists = await prisma.supplier.count({ where: { id: supplierId, shopId: user.shopId } });
             if (!supplierExists) {
                 throw new UserError("The selected supplier no longer exists");
             }
@@ -300,19 +337,25 @@ export async function updatePurchase(id: string, data: z.infer<typeof purchaseSc
         );
 
         const updated = await prisma.$transaction(async (tx) => {
-            await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
+            await tx.purchaseItem.deleteMany({ where: { purchaseId: id, shopId: user.shopId } });
             return tx.purchase.update({
-                where: { id },
+                where: { id_shopId: { id, shopId: user.shopId } },
                 data: {
                     supplierId,
+                    supplierName,
                     totalAmount,
                     items: {
                         create: validated.items.map((item) => ({
-                            productId: item.productId,
                             quantity: item.quantity,
                             unitPrice: item.unitPrice,
                             sellingPrice: item.sellingPrice,
                             totalPrice: round2(item.quantity * item.unitPrice),
+                            product: {
+                                connect: {
+                                    id_shopId: { id: item.productId, shopId: user.shopId },
+                                },
+                            },
+                            shop: { connect: { id: user.shopId } },
                         })),
                     },
                 },
@@ -342,15 +385,17 @@ export async function updatePurchase(id: string, data: z.infer<typeof purchaseSc
 export async function deletePurchase(id: string) {
     try {
         const user = await requirePermission("purchases.manage");
-        const purchase = await prisma.purchase.findUnique({ where: { id } });
+        const purchase = await prisma.purchase.findUnique({
+            where: { id_shopId: { id, shopId: user.shopId } },
+        });
         if (!purchase) throw new UserError("Purchase not found");
         if (purchase.status !== "pending") {
             throw new UserError("Only pending purchases can be deleted");
         }
 
         await prisma.$transaction(async (tx) => {
-            await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
-            await tx.purchase.delete({ where: { id } });
+            await tx.purchaseItem.deleteMany({ where: { purchaseId: id, shopId: user.shopId } });
+            await tx.purchase.delete({ where: { id_shopId: { id, shopId: user.shopId } } });
             await writeAuditLog(tx, {
                 shopId: user.shopId,
                 userId: user.id,
@@ -380,7 +425,7 @@ export async function receivePurchase(id: string) {
         // a double click can never add the stock twice.
         await prisma.$transaction(async (tx) => {
             const purchase = await tx.purchase.findUnique({
-                where: { id },
+                where: { id_shopId: { id, shopId: user.shopId } },
                 include: { items: true },
             });
 
@@ -392,7 +437,7 @@ export async function receivePurchase(id: string) {
             }
 
             const claimed = await tx.purchase.updateMany({
-                where: { id, status: "pending" },
+                where: { id, shopId: user.shopId, status: "pending" },
                 data: { status: "received" },
             });
             if (claimed.count === 0) {
@@ -400,25 +445,27 @@ export async function receivePurchase(id: string) {
             }
 
             for (const item of purchase.items) {
-                const product = await tx.product.findUnique({ where: { id: item.productId } });
+                const product = await tx.product.findUnique({
+                    where: { id_shopId: { id: item.productId, shopId: user.shopId } },
+                });
                 if (!product) throw new UserError("A purchased product no longer exists");
                 await ensurePrimaryWarehouseStock(
                     tx,
                     user.shopId,
                     product.id,
                     product.warehouseId,
-                    product.stockQuantity ?? 0
+                    Number(product.stockQuantity ?? 0)
                 );
                 const stockUpdated = await tx.product.updateMany({
-                    where: { id: product.id, stockQuantity: product.stockQuantity },
+                    where: { id: product.id, shopId: user.shopId, stockQuantity: product.stockQuantity },
                     data: {
-                        stockQuantity: (product.stockQuantity ?? 0) + item.quantity,
+                        stockQuantity: Number(product.stockQuantity ?? 0) + Number(item.quantity),
                         purchasePrice: item.unitPrice,
                         ...(item.sellingPrice === null ? {} : { sellingPrice: item.sellingPrice }),
                     },
                 });
                 if (stockUpdated.count !== 1) throw new UserError("Product stock changed. Refresh and retry.");
-                await addWarehouseStock(tx, user.shopId, product.id, product.warehouseId, item.quantity);
+                await addWarehouseStock(tx, user.shopId, product.id, product.warehouseId, Number(item.quantity));
 
                 await tx.inventoryTransaction.create({
                     data: {
@@ -445,7 +492,9 @@ export async function receivePurchase(id: string) {
             });
         });
 
-        const updated = await prisma.purchase.findUniqueOrThrow({ where: { id } });
+        const updated = await prisma.purchase.findUniqueOrThrow({
+            where: { id_shopId: { id, shopId: user.shopId } },
+        });
 
         revalidatePath("/dashboard/purchases");
         revalidatePath("/dashboard/products");
@@ -466,7 +515,9 @@ export async function cancelPurchase(id: string) {
     try {
         const user = await requirePermission("purchases.manage");
 
-        const purchase = await prisma.purchase.findUnique({ where: { id } });
+        const purchase = await prisma.purchase.findUnique({
+            where: { id_shopId: { id, shopId: user.shopId } },
+        });
         if (!purchase) {
             throw new UserError("Purchase not found");
         }
@@ -476,7 +527,7 @@ export async function cancelPurchase(id: string) {
 
         // Atomic: only cancels if it is still pending right now
         const claimed = await prisma.purchase.updateMany({
-            where: { id, status: "pending" },
+            where: { id, shopId: user.shopId, status: "pending" },
             data: { status: "cancelled" },
         });
         if (claimed.count === 0) {
@@ -493,7 +544,9 @@ export async function cancelPurchase(id: string) {
             newData: { status: "cancelled" },
         });
 
-        const updated = await prisma.purchase.findUniqueOrThrow({ where: { id } });
+        const updated = await prisma.purchase.findUniqueOrThrow({
+            where: { id_shopId: { id, shopId: user.shopId } },
+        });
 
         revalidatePath("/dashboard/purchases");
         return {

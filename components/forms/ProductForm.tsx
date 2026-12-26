@@ -1,20 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { RefreshCw } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { createProduct, updateProduct } from "@/actions/products";
 import { getcategories } from "@/actions/categories";
@@ -24,21 +19,37 @@ import { Product } from "@/types/product";
 
 const productSchema = z.object({
     name: z.string().min(2, "Name must be at least 2 characters"),
-    sku: z.string().min(1, "SKU is required"),
+    sku: z.string().trim().max(100).optional().default(""),
     barcode: z.string().optional(),
     categoryId: z.string().optional(),
     supplierId: z.string().optional(),
+    supplierName: z.string().trim().max(200).optional(),
     purchasePrice: z.number().min(0, "Purchase price must be positive"),
     sellingPrice: z.number().min(0, "Selling price must be positive"),
-    stockQuantity: z.number().min(0, "Stock quantity must be positive"),
-    minimumStock: z.number().min(0, "Minimum stock must be positive"),
+    stockQuantity: z.number().min(0, "Stock quantity must be positive")
+        .refine((quantity) => Number(quantity.toFixed(3)) === quantity, "Stock quantity supports up to 3 decimal places"),
+    minimumStock: z.number().min(0, "Minimum stock must be positive")
+        .refine((quantity) => Number(quantity.toFixed(3)) === quantity, "Minimum stock supports up to 3 decimal places"),
     description: z.string().optional(),
     imageUrl: z.string().optional(),
     warehouseId: z.string().optional(),
     isActive: z.boolean().default(true),
+}).superRefine((data, context) => {
+    if (data.supplierId === "other" && !data.supplierName) {
+        context.addIssue({
+            code: "custom",
+            path: ["supplierName"],
+            message: "Enter a supplier name",
+        });
+    }
 });
 
 type ProductFormData = z.infer<typeof productSchema>;
+type NameOption = { id: string; name: string };
+
+function generateProductSku() {
+    return `PRD-${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+}
 
 interface ProductFormProps {
     product?: Product;
@@ -49,15 +60,16 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
     const { toast } = useToast();
     const [loading, setLoading] = useState(false);
     const [uploading, setUploading] = useState(false);
-    const [categories, setCategories] = useState<any[]>([]);
-    const [suppliers, setSuppliers] = useState<any[]>([]);
-    const [warehouses, setWarehouses] = useState<any[]>([]);
+    const [categories, setCategories] = useState<NameOption[]>([]);
+    const [suppliers, setSuppliers] = useState<NameOption[]>([]);
+    const [warehouses, setWarehouses] = useState<NameOption[]>([]);
 
     const {
         register,
         handleSubmit,
+        control,
+        getValues,
         setValue,
-        watch,
         formState: { errors },
     } = useForm<z.input<typeof productSchema>, unknown, ProductFormData>({
         resolver: zodResolver(productSchema),
@@ -67,7 +79,8 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                 sku: product.sku,
                 barcode: product.barcode || "",
                 categoryId: product.categoryId || "",
-                supplierId: product.supplierId || "",
+                supplierId: product.supplierId || (product.supplierName ? "other" : ""),
+                supplierName: product.supplierName || "",
                 purchasePrice: product.purchasePrice,
                 sellingPrice: product.sellingPrice,
                 stockQuantity: product.stockQuantity,
@@ -83,6 +96,7 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                 barcode: "",
                 categoryId: "",
                 supplierId: "",
+                supplierName: "",
                 warehouseId: "",
                 description: "",
                 imageUrl: "",
@@ -93,6 +107,16 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                 isActive: true,
             },
     });
+    const selectedCategoryId = useWatch({ control, name: "categoryId" });
+    const selectedSupplierId = useWatch({ control, name: "supplierId" });
+    const selectedWarehouseId = useWatch({ control, name: "warehouseId" });
+    const imageUrl = useWatch({ control, name: "imageUrl" });
+
+    useEffect(() => {
+        if (!product && !getValues("sku")) {
+            setValue("sku", generateProductSku(), { shouldDirty: false });
+        }
+    }, [getValues, product, setValue]);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -113,6 +137,14 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
     }, []);
 
     const onSubmit = async (data: ProductFormData) => {
+        if (product && !data.sku) {
+            toast({
+                title: "SKU is required",
+                description: "Enter an SKU before saving this product.",
+                variant: "destructive",
+            });
+            return;
+        }
         try {
             setLoading(true);
             if (product) {
@@ -153,7 +185,19 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
 
                 <div className="space-y-2">
                     <Label htmlFor="sku">SKU *</Label>
-                    <Input id="sku" {...register("sku")} />
+                    <div className="flex gap-2">
+                        <Input id="sku" maxLength={100} {...register("sku")} />
+                        {!product && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setValue("sku", generateProductSku(), { shouldDirty: true })}
+                            >
+                                <RefreshCw className="mr-2 h-4 w-4" />
+                                Generate
+                            </Button>
+                        )}
+                    </div>
                     {errors.sku && (
                         <p className="text-sm text-red-500">{errors.sku.message}</p>
                     )}
@@ -166,60 +210,61 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
 
                 <div className="space-y-2">
                     <Label htmlFor="categoryId">Category</Label>
-                    <Select
+                    <SearchableSelect
+                        id="categoryId"
+                        value={selectedCategoryId || ""}
+                        placeholder="Select category"
+                        searchPlaceholder="Search categories..."
+                        options={[
+                            { value: "", label: "No category" },
+                            ...categories.map((category) => ({ value: category.id, label: category.name })),
+                        ]}
                         onValueChange={(value) => setValue("categoryId", value)}
-                        value={watch("categoryId") || ""}
-                    >
-                        <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {categories.map((category) => (
-                                <SelectItem key={category.id} value={category.id}>
-                                    {category.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                    />
                 </div>
 
                 <div className="space-y-2">
                     <Label htmlFor="supplierId">Supplier</Label>
-                    <Select
-                        onValueChange={(value) => setValue("supplierId", value)}
-                        value={watch("supplierId") || ""}
-                    >
-                        <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select supplier" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {suppliers.map((supplier) => (
-                                <SelectItem key={supplier.id} value={supplier.id}>
-                                    {supplier.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                        id="supplierId"
+                        value={selectedSupplierId || ""}
+                        placeholder="Select supplier"
+                        searchPlaceholder="Search suppliers..."
+                        options={[
+                            { value: "", label: "No supplier" },
+                            ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
+                            { value: "other", label: "Other (Local / Manual)" },
+                        ]}
+                        onValueChange={(value) => {
+                            setValue("supplierId", value);
+                            if (value !== "other") setValue("supplierName", "");
+                        }}
+                    />
+                    {selectedSupplierId === "other" && (
+                        <div className="space-y-2">
+                            <Label htmlFor="supplierName">Local supplier name *</Label>
+                            <Input id="supplierName" {...register("supplierName")} />
+                            {errors.supplierName && (
+                                <p className="text-sm text-red-500">{errors.supplierName.message}</p>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 <div className="space-y-2">
                     <Label htmlFor="warehouseId">Warehouse</Label>
-                    <Select
+                    <SearchableSelect
+                        id="warehouseId"
                         disabled={Boolean(product)}
+                        value={selectedWarehouseId || ""}
+                        placeholder="Select warehouse"
+                        searchPlaceholder="Search warehouses..."
+                        options={[
+                            { value: "", label: "No warehouse" },
+                            ...warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name })),
+                        ]}
                         onValueChange={(value) => setValue("warehouseId", value)}
-                        value={watch("warehouseId") || ""}
-                    >
-                        <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select warehouse" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {warehouses.map((warehouse) => (
-                                <SelectItem key={warehouse.id} value={warehouse.id}>
-                                    {warehouse.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                    />
                 </div>
 
                 <div className="space-y-2">
@@ -253,6 +298,7 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                     <Input
                         id="stockQuantity"
                         type="number"
+                        step="any"
                         {...register("stockQuantity", { valueAsNumber: true })}
                         readOnly={Boolean(product)}
                     />
@@ -267,6 +313,7 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                     <Input
                         id="minimumStock"
                         type="number"
+                        step="any"
                         {...register("minimumStock", { valueAsNumber: true })}
                     />
                     {errors.minimumStock && (
@@ -314,10 +361,10 @@ export function ProductForm({ product, onSuccess }: ProductFormProps) {
                                 }
                             }}
                         />
-                        {watch("imageUrl") && (
+                        {imageUrl && (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                                src={watch("imageUrl") as string}
+                                src={imageUrl}
                                 alt="Product"
                                 className="h-12 w-12 shrink-0 rounded border object-cover"
                             />

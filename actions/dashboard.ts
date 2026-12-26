@@ -162,8 +162,8 @@ export async function getDashboardStats() {
             lowStockCount,
             lowStockItems: lowStockItems.map((product) => ({
                 ...product,
-                stockQuantity: product.stockQuantity ?? 0,
-                minimumStock: product.minimumStock ?? 0,
+                stockQuantity: Number(product.stockQuantity ?? 0),
+                minimumStock: Number(product.minimumStock ?? 0),
             })),
             recentOrders: recentOrders.map((order) => ({
                 ...order,
@@ -299,8 +299,8 @@ export async function getDailyReport(dateKey?: string) {
                 quantitySold: 0,
                 profit: 0,
             };
-            existing.quantitySold += item.quantity;
-            existing.profit += (Number(item.unitPrice) - Number(item.purchasePrice)) * item.quantity;
+            existing.quantitySold += Number(item.quantity);
+            existing.profit += (Number(item.unitPrice) - Number(item.purchasePrice)) * Number(item.quantity);
             productProfit.set(item.productId, existing);
         }
 
@@ -452,6 +452,10 @@ export async function getOutstandingCustomers() {
                 totalAmount: Number(order.totalAmount),
                 paidAmount: Number(order.paidAmount),
                 remainingBalance: Number(order.remainingBalance),
+                items: order.items.map((item) => ({
+                    ...item,
+                    quantity: Number(item.quantity),
+                })),
             })),
             totalOutstanding: customer.orders.reduce(
                 (sum, order) => sum + Number(order.remainingBalance),
@@ -493,6 +497,7 @@ export async function getProfitBreakdown() {
 
         return items.map((item) => ({
             ...item,
+            quantity: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
             purchasePrice: Number(item.purchasePrice),
             profitAmount: Number(item.profitAmount),
@@ -524,8 +529,8 @@ export async function getProductProfitBreakdown() {
                 quantitySold: 0,
                 profit: 0,
             };
-            result.quantitySold += item.quantity;
-            result.profit += (Number(item.unitPrice) - Number(item.purchasePrice)) * item.quantity;
+            result.quantitySold += Number(item.quantity);
+            result.profit += (Number(item.unitPrice) - Number(item.purchasePrice)) * Number(item.quantity);
             totals.set(item.productId, result);
         }
         return [...totals.values()]

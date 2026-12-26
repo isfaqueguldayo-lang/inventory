@@ -27,6 +27,7 @@ export interface Product {
     barcode?: string | null;
     categoryId?: string | null;
     supplierId?: string | null;
+    supplierName?: string | null;
     purchasePrice: number;
     sellingPrice: number;
     stockQuantity: number;

@@ -166,7 +166,7 @@ export async function updateManagedUser(input: {
         const normalizedEmail = validated.email.toLowerCase();
 
         const target = await prismaAuth.user.findUnique({
-            where: { id: validated.id },
+            where: { id: validated.id, shopId: actor.shopId },
             select: {
                 id: true,
                 shopId: true,

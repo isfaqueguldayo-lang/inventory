@@ -11,6 +11,10 @@ class InactiveShopCredentialsError extends CredentialsSignin {
     code = "shopInactive";
 }
 
+class RateLimitedCredentialsError extends CredentialsSignin {
+    code = "rateLimited";
+}
+
 declare module "next-auth" {
     interface Session {
         user: {
@@ -52,7 +56,7 @@ const authConfig: NextAuthConfig = {
                 email: { label: "Email", type: "email" },
                 password: { label: "Password", type: "password" },
             },
-            async authorize(credentials) {
+            async authorize(credentials, request) {
                 const validatedCredentials = z
                     .object({
                         email: z.string().email(),
@@ -66,11 +70,16 @@ const authConfig: NextAuthConfig = {
 
                 const { password } = validatedCredentials.data;
                 const email = validatedCredentials.data.email.trim().toLowerCase();
+                const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+                    || request.headers.get("x-real-ip")?.trim();
 
-                // Slow down brute force: 10 attempts / 15 min per email
-                const limitKey = `login:${email.toLowerCase()}`;
-                if (!rateLimit(limitKey, 10, 15 * 60 * 1000).ok) {
-                    return null;
+                const emailLimitKey = `login:email:${email}`;
+                const ipLimitKey = ip ? `login:ip:${ip.slice(0, 100)}` : null;
+                const windowMs = 15 * 60 * 1000;
+                const emailLimit = rateLimit(emailLimitKey, 5, windowMs);
+                const ipLimit = ipLimitKey ? rateLimit(ipLimitKey, 5, windowMs) : null;
+                if (!emailLimit.ok || (ipLimit && !ipLimit.ok)) {
+                    throw new RateLimitedCredentialsError();
                 }
 
                 const user = await prismaAuth.user.findFirst({
@@ -108,13 +117,14 @@ const authConfig: NextAuthConfig = {
                     }
                 }
 
-                clearRateLimit(limitKey);
-
                 // Update last login
                 await prismaAuth.user.update({
                     where: { id: user.id },
                     data: { lastLogin: new Date() },
                 });
+
+                clearRateLimit(emailLimitKey);
+                if (ipLimitKey) clearRateLimit(ipLimitKey);
 
                 return {
                     id: user.id,

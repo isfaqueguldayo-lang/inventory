@@ -1,6 +1,11 @@
 import type { Prisma } from "@prisma/client";
 
 type StockDb = Pick<Prisma.TransactionClient, "warehouseStock">;
+const quantityScale = 1_000;
+
+function toQuantityUnits(quantity: number) {
+    return Math.round(quantity * quantityScale);
+}
 
 function warehouseStocks(db: unknown) {
     return (db as StockDb).warehouseStock;
@@ -22,14 +27,14 @@ export async function ensurePrimaryWarehouseStock(
 ) {
     if (!warehouseId) return [];
     const stockDb = warehouseStocks(db);
-    let stocks = await stockDb.findMany({ where: { productId } });
+    let stocks = await stockDb.findMany({ where: { productId, shopId } });
     if (stocks.length === 0) {
         await stockDb.upsert({
-            where: { productId_warehouseId: { productId, warehouseId } },
+            where: { productId_warehouseId: { productId, warehouseId }, shopId },
             create: { shopId, productId, warehouseId, quantity: legacyQuantity },
             update: {},
         });
-        stocks = await stockDb.findMany({ where: { productId } });
+        stocks = await stockDb.findMany({ where: { productId, shopId } });
     }
     return stocks;
 }
@@ -43,7 +48,7 @@ export async function addWarehouseStock(
 ) {
     if (!warehouseId || quantity === 0) return;
     await warehouseStocks(db).upsert({
-        where: { productId_warehouseId: { productId, warehouseId } },
+        where: { productId_warehouseId: { productId, warehouseId }, shopId },
         create: { shopId, productId, warehouseId, quantity },
         update: { quantity: { increment: quantity } },
     });
@@ -67,30 +72,34 @@ export async function deductWarehouseStock(
     );
     if (stocks.length === 0) return [{ warehouseId: null, quantity }];
 
-    const available = stocks.reduce((sum, stock) => sum + stock.quantity, 0);
-    if (available < quantity) throw new WarehouseStockError("Insufficient stock at the selected warehouses");
+    const requestedUnits = toQuantityUnits(quantity);
+    const availableUnits = stocks.reduce((sum, stock) => sum + toQuantityUnits(Number(stock.quantity)), 0);
+    if (availableUnits < requestedUnits) {
+        throw new WarehouseStockError("Insufficient stock at the selected warehouses");
+    }
 
     const sortedStocks = [...stocks].sort((a, b) => {
         if (a.warehouseId === preferredWarehouseId) return -1;
         if (b.warehouseId === preferredWarehouseId) return 1;
         return a.warehouseId.localeCompare(b.warehouseId);
     });
-    let remaining = quantity;
+    let remainingUnits = requestedUnits;
     const allocations: StockAllocation[] = [];
 
     for (const stock of sortedStocks) {
-        if (remaining === 0) break;
-        const allocation = Math.min(stock.quantity, remaining);
-        if (allocation <= 0) continue;
+        if (remainingUnits === 0) break;
+        const allocationUnits = Math.min(toQuantityUnits(Number(stock.quantity)), remainingUnits);
+        if (allocationUnits <= 0) continue;
+        const allocation = allocationUnits / quantityScale;
         const updated = await stockDb.updateMany({
-            where: { id: stock.id, quantity: { gte: allocation } },
+            where: { id: stock.id, shopId, quantity: { gte: allocation } },
             data: { quantity: { decrement: allocation } },
         });
         if (updated.count !== 1) throw new WarehouseStockError("Warehouse stock changed. Refresh and retry.");
         allocations.push({ warehouseId: stock.warehouseId, quantity: allocation });
-        remaining -= allocation;
+        remainingUnits -= allocationUnits;
     }
 
-    if (remaining > 0) throw new WarehouseStockError("Insufficient stock at the selected warehouses");
+    if (remainingUnits > 0) throw new WarehouseStockError("Insufficient stock at the selected warehouses");
     return allocations;
 }

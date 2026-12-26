@@ -159,7 +159,7 @@ export default function ProductDetailPage() {
                         </div>
                         <div>
                             <p className="text-sm text-gray-500">Supplier</p>
-                            <p className="font-medium">{product.supplier?.name || "-"}</p>
+                            <p className="font-medium">{product.supplier?.name || product.supplierName || "-"}</p>
                         </div>
                         <div>
                             <p className="text-sm text-gray-500">Warehouse</p>

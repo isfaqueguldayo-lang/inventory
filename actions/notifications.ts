@@ -9,6 +9,7 @@ export async function getNotifications() {
     return prisma.notification.findMany({
         where: {
             userId: user.id,
+            shopId: user.shopId,
         },
         orderBy: {
             createdAt: "desc",
@@ -34,6 +35,7 @@ export async function markAsRead(id: string) {
         where: {
             id,
             userId: user.id,
+            shopId: user.shopId,
         },
     });
 
@@ -41,14 +43,18 @@ export async function markAsRead(id: string) {
         throw new Error("Notification not found");
     }
 
-    return prisma.notification.update({
+    const updated = await prisma.notification.updateMany({
         where: {
             id,
+            userId: user.id,
+            shopId: user.shopId,
         },
         data: {
             isRead: true,
         },
     });
+    if (updated.count !== 1) throw new Error("Notification not found");
+    return { ok: true as const };
 }
 
 // NOTE: the old code imported `NotificationType` from @prisma/client, but the
@@ -83,6 +89,7 @@ export async function checkLowStock() {
 
     const products = await prisma.product.findMany({
         where: {
+            shopId,
             isActive: true,
         },
     });
@@ -93,6 +100,7 @@ export async function checkLowStock() {
 
     const adminUsers = await prisma.user.findMany({
         where: {
+            shopId,
             role: {
                 name: "Admin",
             },

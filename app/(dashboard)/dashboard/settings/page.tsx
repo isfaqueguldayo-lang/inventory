@@ -21,6 +21,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { updateProfile, changePassword, getCurrentUser } from "@/actions/auth";
 import { ShopSettingsForm } from "@/components/settings/ShopSettingsForm";
 import { getEffectivePermissions } from "@/lib/permissions";
+import { Download } from "lucide-react";
 
 const profileSchema = z.object({
     name: z.string().min(2, "Name must be at least 2 characters"),
@@ -210,18 +211,22 @@ export default function SettingsPage() {
                 <TabsContent value="backup">
                     <Card>
                         <CardHeader>
-                            <CardTitle>Download Data Backup</CardTitle>
+                            <CardTitle>Download Shop Backup</CardTitle>
                             <CardDescription>
-                                Export customers, orders, products, received payments, and outstanding balances as one CSV file.
+                                Download a timestamped JSON backup of this shop’s products, categories, suppliers, warehouses, customers, orders, and purchases.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <p className="text-sm text-muted-foreground">
-                                The file is prepared for future email automation. This button downloads it to your device and does not send email.
-                            </p>
-                            <Button asChild>
-                                <a href="/api/backup">Download CSV Backup</a>
-                            </Button>
+                            {session?.user?.role === "Admin" ? (
+                                <Button asChild>
+                                    <a href="/api/backup/json">
+                                        <Download className="mr-2 h-4 w-4" />
+                                        Download Backup (JSON)
+                                    </a>
+                                </Button>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">Only a Shop Admin can download a backup.</p>
+                            )}
                         </CardContent>
                     </Card>
                 </TabsContent>

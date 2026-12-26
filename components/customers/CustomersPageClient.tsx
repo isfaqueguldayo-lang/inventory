@@ -140,7 +140,7 @@ export function CustomersPageClient({
                             </div>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
-                            {canReceivePayments && (
+                            {canReceivePayments && customer.totalOutstanding > 0 && (
                                 <ReceivePaymentDialog
                                     customers={[{
                                         id: customer.id,
@@ -239,7 +239,7 @@ export function CustomersPageClient({
 
                                 <TableCell className="text-right whitespace-nowrap">
                                     <div className="inline-flex items-center justify-end gap-1">
-                                        {canReceivePayments && <ReceivePaymentDialog
+                                        {canReceivePayments && customer.totalOutstanding > 0 && <ReceivePaymentDialog
                                             customers={[{
                                                 id: customer.id,
                                                 name: customer.name,

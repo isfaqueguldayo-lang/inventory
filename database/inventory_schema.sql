@@ -83,8 +83,8 @@ CREATE TABLE IF NOT EXISTS products (
     supplier_id    UUID REFERENCES suppliers(id),
     purchase_price DECIMAL(10, 2) NOT NULL,
     selling_price  DECIMAL(10, 2) NOT NULL,
-    stock_quantity INT DEFAULT 0,
-    minimum_stock  INT DEFAULT 0,
+    stock_quantity DECIMAL(15, 3) DEFAULT 0,
+    minimum_stock  DECIMAL(15, 3) DEFAULT 0,
     description    TEXT,
     image_url      VARCHAR(500),
     warehouse_id   UUID REFERENCES warehouses(id),
@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id    UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     product_id  UUID NOT NULL REFERENCES products(id),
-    quantity    INT NOT NULL,
+    quantity    DECIMAL(15, 3) NOT NULL,
     unit_price  DECIMAL(10, 2) NOT NULL,
     total_price DECIMAL(10, 2) NOT NULL,
     created_at  TIMESTAMP DEFAULT NOW()
@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     purchase_id UUID NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
     product_id  UUID NOT NULL REFERENCES products(id),
-    quantity    INT NOT NULL,
+    quantity    DECIMAL(15, 3) NOT NULL,
     unit_price  DECIMAL(10, 2) NOT NULL,
     total_price DECIMAL(10, 2) NOT NULL,
     created_at  TIMESTAMP DEFAULT NOW()
@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     product_id       UUID NOT NULL REFERENCES products(id),
     warehouse_id     UUID REFERENCES warehouses(id),
-    quantity         INT NOT NULL,
+    quantity         DECIMAL(15, 3) NOT NULL,
     transaction_type VARCHAR(50) NOT NULL,   -- e.g. 'stock_in', 'stock_out'
     reference_id     UUID,
     reference_type   VARCHAR(50),            -- e.g. 'order', 'purchase', 'manual'

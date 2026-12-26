@@ -70,9 +70,10 @@ export async function createOrderCustomer(input: { name: string; phone?: string 
 
 export async function getCustomers() {
     try {
-        await requirePermission("customers.view");
+        const { shopId } = await requirePermission("customers.view");
 
         const customers = await prisma.customer.findMany({
+            where: { shopId },
             include: {
                 _count: {
                     select: { orders: true },
@@ -92,18 +93,19 @@ export async function getCustomers() {
 
 export async function getCustomersPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("customers.view");
+        const { shopId } = await requirePermission("customers.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
             ? {
+                shopId,
                 OR: [
                     { name: { contains: search } },
                     { email: { contains: search } },
                     { phone: { contains: search } },
                 ],
             }
-            : {};
+            : { shopId };
         const pageResult = await paginateQuery({
             page: input.page,
             pageSize,
@@ -127,6 +129,7 @@ export async function getCustomersPage(input: { page: number; search?: string })
         const outstandingTotals = await prisma.order.groupBy({
             by: ["customerId"],
             where: {
+                shopId,
                 customerId: { in: pageResult.items.map((customer) => customer.id) },
                 remainingBalance: { gt: 0 },
                 status: { not: "cancelled" },
@@ -154,10 +157,10 @@ export async function getCustomersPage(input: { page: number; search?: string })
 
 export async function getCustomer(id: string) {
     try {
-        await requirePermission("customers.view");
+        const { shopId } = await requirePermission("customers.view");
 
         const customer = await prisma.customer.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             include: {
                 orders: {
                     include: {
@@ -202,10 +205,10 @@ export async function getCustomer(id: string) {
 
 export async function getCustomerLedger(id: string) {
     try {
-        await requirePermission("ledger.view");
+        const { shopId } = await requirePermission("ledger.view");
 
         const customer = await prisma.customer.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             select: {
                 id: true,
                 name: true,
@@ -241,7 +244,7 @@ export async function getCustomerLedger(id: string) {
 
         const [customerPayments, previousOrderPayments] = await Promise.all([
             prisma.customerPayment.findMany({
-                where: { customerId: id },
+                where: { customerId: id, shopId },
                 orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
                 include: {
                     orderPayments: {
@@ -253,8 +256,9 @@ export async function getCustomerLedger(id: string) {
             }),
             prisma.orderPayment.findMany({
                 where: {
+                    shopId,
                     customerPaymentId: null,
-                    order: { customerId: id },
+                    order: { is: { shopId, customerId: id } },
                 },
                 orderBy: [{ paidAt: "desc" }, { id: "desc" }],
                 include: { order: { select: { orderNumber: true } } },
@@ -371,13 +375,14 @@ export async function receiveCustomerPayment(input: {
 
         await prisma.$transaction(async (tx) => {
             const customer = await tx.customer.findUnique({
-                where: { id: validated.customerId },
+                where: { id_shopId: { id: validated.customerId, shopId: user.shopId } },
                 select: { id: true },
             });
             if (!customer) throw new CustomerPaymentError("Customer not found");
 
             const unpaidOrders = await tx.order.findMany({
                 where: {
+                    shopId: user.shopId,
                     customerId: validated.customerId,
                     remainingBalance: { gt: 0 },
                     status: { not: "cancelled" },
@@ -415,7 +420,7 @@ export async function receiveCustomerPayment(input: {
                 const balance = Number(order.remainingBalance);
                 const allocation = round2(Math.min(balance, amountLeft));
                 const updated = await tx.order.updateMany({
-                    where: { id: order.id, remainingBalance: order.remainingBalance },
+                    where: { id: order.id, shopId: user.shopId, remainingBalance: order.remainingBalance },
                     data: {
                         paidAmount: { increment: allocation },
                         remainingBalance: { decrement: allocation },
@@ -487,7 +492,7 @@ export async function createCustomer(data: z.infer<typeof customerSchema>) {
         const email = validated.email || null;
         if (email) {
             const existingCustomer = await prisma.customer.findFirst({
-                where: { email },
+                where: { email, shopId },
             });
             if (existingCustomer) {
                 throw new Error("Customer with this email already exists");
@@ -518,13 +523,13 @@ export async function updateCustomer(
     data: z.infer<typeof customerSchema>
 ) {
     try {
-        await requirePermission("customers.manage");
+        const { shopId } = await requirePermission("customers.manage");
 
         const validated = customerSchema.parse(data);
         const email = validated.email || null;
         if (email) {
             const existingCustomer = await prisma.customer.findFirst({
-                where: { email, id: { not: id } },
+                where: { email, id: { not: id }, shopId },
             });
             if (existingCustomer) {
                 throw new Error("Customer with this email already exists");
@@ -532,7 +537,7 @@ export async function updateCustomer(
         }
 
         const customer = await prisma.customer.update({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             data: {
                 name: validated.name,
                 email,
@@ -552,11 +557,11 @@ export async function updateCustomer(
 
 export async function deleteCustomer(id: string) {
     try {
-        await requirePermission("customers.delete");
+        const { shopId } = await requirePermission("customers.delete");
 
         // Check if customer has orders
         const orders = await prisma.order.count({
-            where: { customerId: id },
+            where: { customerId: id, shopId },
         });
 
         if (orders > 0) {
@@ -565,11 +570,11 @@ export async function deleteCustomer(id: string) {
 
         await prisma.$transaction(async (tx) => {
             await tx.qarzLoan.updateMany({
-                where: { customerId: id },
+                where: { customerId: id, shopId },
                 data: { customerId: null },
             });
             await tx.customer.delete({
-                where: { id },
+                where: { id_shopId: { id, shopId } },
             });
         });
 

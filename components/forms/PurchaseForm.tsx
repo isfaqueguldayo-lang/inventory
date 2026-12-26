@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
     Select,
     SelectContent,
@@ -22,14 +23,25 @@ import { getProducts } from "@/actions/products";
 
 const purchaseItemSchema = z.object({
     productId: z.string().min(1, "Product is required"),
-    quantity: z.number().min(1, "Quantity must be at least 1"),
+    quantity: z.number()
+        .positive("Quantity must be greater than 0")
+        .refine((quantity) => Number(quantity.toFixed(3)) === quantity, "Quantity supports up to 3 decimal places"),
     unitPrice: z.number().min(0, "Unit price must be positive"),
     sellingPrice: z.number().min(0, "Selling price must be positive"),
 });
 
 const purchaseSchema = z.object({
     supplierId: z.string().optional(),
+    supplierName: z.string().trim().max(200).optional(),
     items: z.array(purchaseItemSchema).min(1, "At least one item is required"),
+}).superRefine((data, context) => {
+    if (data.supplierId === "other" && !data.supplierName) {
+        context.addIssue({
+            code: "custom",
+            path: ["supplierName"],
+            message: "Enter a supplier name",
+        });
+    }
 });
 
 type PurchaseFormData = z.infer<typeof purchaseSchema>;
@@ -39,6 +51,7 @@ interface PurchaseFormProps {
     purchase?: {
         id: string;
         supplierId: string | null;
+        supplierName: string | null;
         items: Array<{
             productId: string;
             quantity: number;
@@ -69,7 +82,8 @@ export function PurchaseForm({ onSuccess, purchase }: PurchaseFormProps) {
     } = useForm<PurchaseFormData>({
         resolver: zodResolver(purchaseSchema),
         defaultValues: {
-            supplierId: purchase?.supplierId || "",
+            supplierId: purchase?.supplierId || (purchase?.supplierName ? "other" : ""),
+            supplierName: purchase?.supplierName || "",
             items: purchase?.items?.map((item) => ({
                 productId: item.productId,
                 quantity: item.quantity,
@@ -115,6 +129,7 @@ export function PurchaseForm({ onSuccess, purchase }: PurchaseFormProps) {
             const normalizedData = {
                 ...data,
                 supplierId: data.supplierId?.trim() || undefined,
+                supplierName: data.supplierName?.trim() || undefined,
             };
             if (purchase?.id) {
                 await updatePurchase(purchase.id, normalizedData);
@@ -145,21 +160,32 @@ export function PurchaseForm({ onSuccess, purchase }: PurchaseFormProps) {
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             <div className="space-y-2">
                 <Label htmlFor="supplierId">Supplier</Label>
-                <Select
+                <SearchableSelect
+                    id="supplierId"
                     value={selectedSupplierId || ""}
-                    onValueChange={(value) => setValue("supplierId", value)}
-                >
-                    <SelectTrigger>
-                        <SelectValue placeholder="Select supplier" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {suppliers.map((supplier) => (
-                            <SelectItem key={supplier.id} value={supplier.id}>
-                                {supplier.name}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                    placeholder="Select supplier"
+                    searchPlaceholder="Search suppliers..."
+                    options={[
+                        { value: "", label: "No supplier" },
+                        ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
+                        { value: "other", label: "Other (Local / Manual)" },
+                    ]}
+                    onValueChange={(value) => {
+                        setValue("supplierId", value, { shouldDirty: true, shouldValidate: true });
+                        if (value !== "other") {
+                            setValue("supplierName", "", { shouldDirty: true, shouldValidate: true });
+                        }
+                    }}
+                />
+                {selectedSupplierId === "other" && (
+                    <div className="space-y-2">
+                        <Label htmlFor="supplierName">Local supplier name *</Label>
+                        <Input id="supplierName" {...register("supplierName")} />
+                        {errors.supplierName && (
+                            <p className="text-sm text-red-500">{errors.supplierName.message}</p>
+                        )}
+                    </div>
+                )}
             </div>
 
             <div>
@@ -213,6 +239,8 @@ export function PurchaseForm({ onSuccess, purchase }: PurchaseFormProps) {
                             <Label>Quantity</Label>
                             <Input
                                 type="number"
+                                min="0.001"
+                                step="any"
                                 {...register(`items.${index}.quantity`, { valueAsNumber: true })}
                             />
                             {errors.items?.[index]?.quantity && (

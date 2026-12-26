@@ -118,18 +118,24 @@ export function buildReceiptHtml(
     return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${esc(order.orderNumber)}</title>
 <style>
-  @page { size: ${pageSize}; margin: ${isA4 ? "10mm" : "0"}; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; }
   body {
-    width: ${bodyWidth}; margin: 0 auto; padding: ${isA4 ? "0" : "3mm 0 8mm"};
+    width: ${bodyWidth}; max-width: 100%; margin: 0 auto; padding: ${isA4 ? "0" : "3mm 0 8mm"};
     font-family: "Courier New", Courier, monospace; font-size: 12px; line-height: 1.3;
-    color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    color: #000; overflow-x: hidden; overflow-wrap: anywhere;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  @media print {
+    @page { size: ${pageSize}; margin: ${isA4 ? "10mm" : "0"}; }
+    html, body { width: ${bodyWidth}; max-width: 100%; margin: 0 auto; overflow-x: hidden; }
   }
   .c { text-align: center; }
   .store { font-size: 16px; font-weight: bold; }
   .sep { border-top: 1px dashed #000; margin: 6px 0; }
-  .row { display: flex; justify-content: space-between; gap: 6px; }
+  .row { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
+  .row > span { min-width: 0; overflow-wrap: anywhere; }
+  .row > span:last-child { text-align: right; }
   .item { margin-bottom: 4px; }
   .adjustment { color: #333; }
   .name { word-break: break-word; }
@@ -165,7 +171,7 @@ export function buildReceiptHtml(
   <div class="row total"><span>TOTAL</span><span>${money(order.totalAmount)}</span></div>
   <div class="row paid"><span>Amount Paid</span><span>${money(paidAmount)}</span></div>
   ${commissionAmount > 0 ? `<div class="row"><span>Remaining Balance Commission / Markup</span><span>${money(commissionAmount)}</span></div>` : ""}
-  <div class="row balance"><span>Remaining Balance / Udhaar</span><span>${money(remainingBalance)}</span></div>
+  ${remainingBalance > 0 ? `<div class="row balance"><span>Remaining Balance</span><span>${money(remainingBalance)}</span></div>` : ""}
   <div class="sep"></div>
   </div>
   <div class="c small footer">${esc(shop.footer || "Thank you for shopping!")}</div>
@@ -183,6 +189,63 @@ export function printReceipt(
     shop: ReceiptShop = DEFAULT_SHOP,
     layout: ReceiptLayout = "thermal"
 ) {
+    printHtml(buildReceiptHtml(order, width, shop, layout));
+}
+
+export type PaymentReceipt = {
+    customerName: string;
+    amount: number;
+    paymentMethod: string;
+    note?: string;
+    receivedAt: string | Date;
+};
+
+export function buildPaymentReceiptHtml(
+    payment: PaymentReceipt,
+    width: ReceiptWidth = 80,
+    shop: ReceiptShop = DEFAULT_SHOP
+) {
+    const bodyWidth = width === 58 ? "48mm" : "72mm";
+    const receivedAt = new Date(payment.receivedAt);
+    const dateText = Number.isNaN(receivedAt.getTime()) ? "" : receivedAt.toLocaleString();
+    return `<!doctype html>
+<html><head><meta charset="utf-8"><title>Payment Receipt</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { width: ${bodyWidth}; max-width: 100%; margin: 0 auto; padding: 0; background: #fff; overflow-x: hidden; }
+  body { padding: 3mm 0 8mm; color: #000; font: 12px/1.3 "Courier New", Courier, monospace; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print {
+    @page { size: ${width}mm auto; margin: 0; }
+    html, body { width: ${bodyWidth}; max-width: 100%; margin: 0 auto; overflow-x: hidden; }
+  }
+  .center { text-align: center; }
+  .store { font-size: 16px; font-weight: bold; }
+  .separator { margin: 6px 0; border-top: 1px dashed #000; }
+  .row { display: flex; justify-content: space-between; gap: 4px; }
+  .row > span { min-width: 0; overflow-wrap: anywhere; }
+  .row > span:last-child { text-align: right; }
+  .amount { margin-top: 4px; font-size: 15px; font-weight: bold; }
+</style></head>
+<body>
+  <div class="center">
+    <div class="store">${esc(shop.name)}</div>
+    ${shop.address ? `<div>${esc(shop.address)}</div>` : ""}
+    ${shop.phone ? `<div>Tel: ${esc(shop.phone)}</div>` : ""}
+  </div>
+  <div class="separator"></div>
+  <div class="center"><strong>PAYMENT RECEIPT</strong></div>
+  <div>Date: ${esc(dateText)}</div>
+  <div>Customer: ${esc(payment.customerName)}</div>
+  <div class="separator"></div>
+  <div class="row amount"><span>Received</span><span>${money(payment.amount)}</span></div>
+  <div class="row"><span>Method</span><span>${esc(payment.paymentMethod)}</span></div>
+  ${payment.note ? `<div>Note: ${esc(payment.note)}</div>` : ""}
+  <div class="separator"></div>
+  <div class="center">Thank you</div>
+</body></html>`;
+}
+
+function printHtml(html: string) {
     const iframe = document.createElement("iframe");
     iframe.setAttribute("aria-hidden", "true");
     iframe.style.cssText =
@@ -203,8 +266,16 @@ export function printReceipt(
         }, 150);
     };
 
-    iframe.srcdoc = buildReceiptHtml(order, width, shop, layout);
+    iframe.srcdoc = html;
     document.body.appendChild(iframe);
+}
+
+export function printPaymentReceipt(
+    payment: PaymentReceipt,
+    width: ReceiptWidth = 80,
+    shop: ReceiptShop = DEFAULT_SHOP
+) {
+    printHtml(buildPaymentReceiptHtml(payment, width, shop));
 }
 
 async function loadLogoDataUrl(logoUrl: string) {
@@ -322,14 +393,16 @@ async function downloadA4ReceiptPdf(
     doc.setTextColor(22, 101, 52);
     summaryRow("Amount Paid", money(paidAmount), true);
     doc.setTextColor(0, 0, 0);
-    doc.setFillColor(254, 226, 226);
-    doc.rect(117, y - 5, right - 117, 9, "F");
-    doc.setTextColor(153, 27, 27);
-    if (commissionAmount > 0) {
-        summaryRow("Remaining Balance Commission / Markup", money(commissionAmount));
+    if (remainingBalance > 0) {
+        doc.setFillColor(254, 226, 226);
+        doc.rect(117, y - 5, right - 117, 9, "F");
+        doc.setTextColor(153, 27, 27);
+        if (commissionAmount > 0) {
+            summaryRow("Remaining Balance Commission / Markup", money(commissionAmount));
+        }
+        summaryRow("Remaining Balance", money(remainingBalance), true);
+        doc.setTextColor(0, 0, 0);
     }
-    summaryRow("Remaining Balance / Udhaar", money(remainingBalance), true);
-    doc.setTextColor(0, 0, 0);
 
     y += 12;
     doc.setFont("helvetica", "normal");
@@ -443,7 +516,9 @@ export async function downloadReceiptPdf(
         if (commissionAmount > 0) {
             highlightedRow("Remaining Balance Commission / Markup", money(commissionAmount), 9);
         }
-        highlightedRow("Remaining Balance / Udhaar", money(remainingBalance), 9);
+        if (remainingBalance > 0) {
+            highlightedRow("Remaining Balance", money(remainingBalance), 9);
+        }
         sep();
         center(shop.footer || "Thank you for shopping!", 8);
         return y + 6;

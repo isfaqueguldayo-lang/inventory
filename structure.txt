@@ -1,0 +1,692 @@
+.env
+.env.example
+.env.local
+.gitignore
+.license-private.pem
+AGENTS.md
+CHANGES.md
+CLAUDE.md
+components.json
+DEPLOYMENT.md
+eslint.config.mjs
+next-env.d.ts
+next.config.ts
+package-lock.json
+package.json
+postcss.config.mjs
+prisma.config.ts
+proxy.ts
+README.md
+setup.ps1
+structure.txt
+tsconfig.json
+tsconfig.tsbuildinfo
+vercel.json
+C:\Users\Hp\Downloads\INVENTORY\app\favicon.ico
+C:\Users\Hp\Downloads\INVENTORY\app\globals.css
+C:\Users\Hp\Downloads\INVENTORY\app\layout.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(auth)\layout.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(auth)\forgot-password\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(auth)\login\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(auth)\register\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(auth)\reset-password\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\DashboardShell.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\layout.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\layout.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\audit\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\audit\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\categories\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\categories\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\customers\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\customers\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\customers\[id]\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\daily-report\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\inventory\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\inventory\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\orders\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\orders\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\outstanding\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\products\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\products\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\products\new\layout.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\products\new\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\products\[id]\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\profit\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\purchases\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\purchases\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\qarz\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\reports\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\settings\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\suppliers\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\suppliers\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\top-selling\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\users\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\warehouses\loading.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\(dashboard)\dashboard\warehouses\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\api\auth\[...nextauth]\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\api\backup\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\api\products\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\api\super-admin\shops\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\api\upload\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\api\uploads\[...path]\route.ts
+C:\Users\Hp\Downloads\INVENTORY\app\setup\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\setup\SetupWizard.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\super-admin\page.tsx
+C:\Users\Hp\Downloads\INVENTORY\app\super-admin\ShopManagement.tsx
+C:\Users\Hp\Downloads\INVENTORY\actions\audit.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\auth.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\categories.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\customers.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\dashboard.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\inventory.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\notifications.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\orders.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\products.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\purchases.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\qarz.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\reports.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\setup.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\shop-settings.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\suppliers.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\users.ts
+C:\Users\Hp\Downloads\INVENTORY\actions\warehouses.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\activation.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\audit.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\auth.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\email.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\license-public.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\license.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\pagination.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\permissions.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\prisma.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\rate-limit.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\rbac.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\receipt.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\tenant.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\utils.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\walk-in-customer.ts
+C:\Users\Hp\Downloads\INVENTORY\lib\warehouse-stock.ts
+C:\Users\Hp\Downloads\INVENTORY\components\theme-toggle.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\audit\AuditPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\categories\CategoriesPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\customers\CustomerLedgerClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\customers\CustomersPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\customers\ReceivePaymentDialog.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\DailyMetrics.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\LowStockAlert.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\NotificationBell.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\OutstandingPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\RecentOrders.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\RevenueChart.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\SalesOverview.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\StatsCards.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\dashboard\TopSellingProducts.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\CategoryForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\CustomerForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\OrderForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\ProductForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\PurchaseForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\SupplierForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\forms\WarehouseForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\inventory\InventoryPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\layouts\Navbar.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\layouts\Sidebar.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\lists\ListQueryControls.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\orders\OrdersPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\products\ProductCodes.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\products\ProductsPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\purchases\PurchasesPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\qarz\QarzPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\receipt\ReceiptButtons.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\settings\ShopSettingsForm.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\suppliers\SuppliersPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\avatar.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\badge.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\button.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\card.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\checkbox.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\dialog.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\dropdown-menu.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\input.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\label.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\popover.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\scroll-area.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\select.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\separator.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\sheet.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\skeleton.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\switch.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\table.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\tabs.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\textarea.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\toast.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\toaster.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\ui\use-toast.ts
+C:\Users\Hp\Downloads\INVENTORY\components\users\UsersPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\warehouses\StockTransferDialog.tsx
+C:\Users\Hp\Downloads\INVENTORY\components\warehouses\WarehousesPageClient.tsx
+C:\Users\Hp\Downloads\INVENTORY\electron\machine-id.d.ts
+C:\Users\Hp\Downloads\INVENTORY\electron\machine-id.js
+C:\Users\Hp\Downloads\INVENTORY\electron\main.js
+C:\Users\Hp\Downloads\INVENTORY\electron\preload.js
+===== SCHEMA ===== 
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Shop {
+  id                    String                 @id @default(uuid())
+  name                  String
+  slug                  String                 @unique
+  phone                 String?
+  address               String?
+  isActive              Boolean                @default(true) @map("is_active")
+  expiresAt             DateTime?              @map("expires_at")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @updatedAt @map("updated_at")
+  users                 User[]
+  categories            Category[]
+  suppliers             Supplier[]
+  warehouses            Warehouse[]
+  products              Product[]
+  warehouseStocks       WarehouseStock[]
+  customers             Customer[]
+  customerPayments      CustomerPayment[]
+  shopSettings          ShopSettings?
+  orders                Order[]
+  orderItems            OrderItem[]
+  orderPayments         OrderPayment[]
+  purchases             Purchase[]
+  purchaseItems         PurchaseItem[]
+  qarzLoans             QarzLoan[]
+  qarzPayments          QarzPayment[]
+  interestTiers         InterestTier[]
+  inventoryTransactions InventoryTransaction[]
+  notifications         Notification[]
+  auditLogs             AuditLog[]
+
+  @@map("shops")
+}
+
+model SystemConfig {
+  id          String    @id @default("default")
+  machineId   String    @map("machine_id")
+  licenseKey  String    @map("license_key")
+  isActivated Boolean   @default(false) @map("is_activated")
+  activatedAt DateTime? @map("activated_at")
+  shopName    String?   @map("shop_name")
+
+  @@map("system_config")
+}
+
+model Role {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String?
+  createdAt   DateTime? @default(now()) @map("created_at")
+  updatedAt   DateTime? @default(now()) @updatedAt @map("updated_at")
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id            String               @id @default(uuid())
+  email         String               @unique
+  passwordHash  String               @map("password_hash")
+  name          String
+  roleId        String               @map("role_id")
+  permissions   Json?
+  isActive      Boolean?             @default(true) @map("is_active")
+  isSuperAdmin  Boolean              @default(false) @map("is_super_admin")
+  shopId        String?              @map("shop_id")
+  lastLogin     DateTime?            @map("last_login")
+  createdAt     DateTime?            @default(now()) @map("created_at")
+  updatedAt     DateTime?            @default(now()) @updatedAt @map("updated_at")
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  resetTokens   PasswordResetToken[]
+  shop          Shop?                @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  role          Role                 @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_users_id_shop")
+  @@index([email], map: "idx_users_email")
+  @@index([roleId], map: "idx_users_role")
+  @@index([shopId], map: "idx_users_shop")
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  createdAt DateTime? @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "idx_password_reset_user")
+  @@index([tokenHash], map: "idx_password_reset_token")
+  @@map("password_reset_tokens")
+}
+
+model Category {
+  id          String     @id @default(uuid())
+  name        String
+  shopId      String     @map("shop_id")
+  description String?
+  parentId    String?    @map("parent_id")
+  createdAt   DateTime?  @default(now()) @map("created_at")
+  updatedAt   DateTime?  @default(now()) @updatedAt @map("updated_at")
+  parent      Category?  @relation("CategoryParent", fields: [parentId, shopId], references: [id, shopId], onUpdate: NoAction)
+  children    Category[] @relation("CategoryParent")
+  products    Product[]
+  shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, name], map: "uq_categories_shop_name")
+  @@unique([id, shopId], map: "uq_categories_id_shop")
+  @@index([parentId], map: "idx_categories_parent")
+  @@index([shopId], map: "idx_categories_shop")
+  @@map("categories")
+}
+
+model Supplier {
+  id        String     @id @default(uuid())
+  shopId    String     @map("shop_id")
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  company   String?
+  createdAt DateTime?  @default(now()) @map("created_at")
+  updatedAt DateTime?  @default(now()) @updatedAt @map("updated_at")
+  products  Product[]
+  purchases Purchase[]
+  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_suppliers_id_shop")
+  @@index([email], map: "idx_suppliers_email")
+  @@index([shopId], map: "idx_suppliers_shop")
+  @@map("suppliers")
+}
+
+model Warehouse {
+  id           String                 @id @default(uuid())
+  shopId       String                 @map("shop_id")
+  name         String
+  location     String?
+  isActive     Boolean?               @default(true) @map("is_active")
+  createdAt    DateTime?              @default(now()) @map("created_at")
+  updatedAt    DateTime?              @default(now()) @updatedAt @map("updated_at")
+  transactions InventoryTransaction[]
+  products     Product[]
+  stocks       WarehouseStock[]
+  shop         Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_warehouses_id_shop")
+  @@index([shopId], map: "idx_warehouses_shop")
+  @@map("warehouses")
+}
+
+model Product {
+  id              String                 @id @default(uuid())
+  shopId          String                 @map("shop_id")
+  name            String
+  sku             String
+  barcode         String?
+  categoryId      String?                @map("category_id")
+  supplierId      String?                @map("supplier_id")
+  purchasePrice   Decimal                @map("purchase_price")
+  sellingPrice    Decimal                @map("selling_price")
+  stockQuantity   Int?                   @default(0) @map("stock_quantity")
+  minimumStock    Int?                   @default(0) @map("minimum_stock")
+  description     String?
+  imageUrl        String?                @map("image_url")
+  warehouseId     String?                @map("warehouse_id")
+  isActive        Boolean?               @default(true) @map("is_active")
+  createdAt       DateTime?              @default(now()) @map("created_at")
+  updatedAt       DateTime?              @default(now()) @updatedAt @map("updated_at")
+  transactions    InventoryTransaction[]
+  orderItems      OrderItem[]
+  category        Category?              @relation(fields: [categoryId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  supplier        Supplier?              @relation(fields: [supplierId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  warehouse       Warehouse?             @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  purchaseItems   PurchaseItem[]
+  warehouseStocks WarehouseStock[]
+  shop            Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, sku], map: "uq_products_shop_sku")
+  @@unique([id, shopId], map: "uq_products_id_shop")
+  @@index([shopId], map: "idx_products_shop")
+  @@index([categoryId], map: "idx_products_category")
+  @@index([supplierId], map: "idx_products_supplier")
+  @@index([warehouseId], map: "idx_products_warehouse")
+  @@map("products")
+}
+
+model WarehouseStock {
+  id          String    @id @default(uuid())
+  shopId      String    @map("shop_id")
+  productId   String    @map("product_id")
+  warehouseId String    @map("warehouse_id")
+  quantity    Int       @default(0)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+  product     Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  warehouse   Warehouse @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, productId, warehouseId], map: "uq_warehouse_stock_shop_product_warehouse")
+  @@unique([productId, warehouseId], map: "uq_warehouse_stock_product_warehouse")
+  @@unique([id, shopId], map: "uq_warehouse_stock_id_shop")
+  @@index([warehouseId], map: "idx_warehouse_stock_warehouse")
+  @@index([shopId], map: "idx_warehouse_stock_shop")
+  @@map("warehouse_stocks")
+}
+
+model Customer {
+  id        String            @id @default(uuid())
+  shopId    String            @map("shop_id")
+  name      String
+  email     String?
+  phone     String?
+  city      String?
+  address   String?
+  walkInKey String?           @unique @map("walk_in_key")
+  createdAt DateTime?         @default(now()) @map("created_at")
+  updatedAt DateTime?         @default(now()) @updatedAt @map("updated_at")
+  orders    Order[]
+  loans     QarzLoan[]
+  payments  CustomerPayment[]
+  shop      Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, email], map: "uq_customers_shop_email")
+  @@unique([id, shopId], map: "uq_customers_id_shop")
+  @@index([city], map: "idx_customers_city")
+  @@index([shopId], map: "idx_customers_shop")
+  @@map("customers")
+}
+
+model ShopSettings {
+  id         String   @id @default(uuid())
+  shopId     String   @unique @map("shop_id")
+  shopName   String   @default("My Shop") @map("shop_name")
+  phone      String?
+  address    String?
+  logoUrl    String?  @map("logo_url")
+  footerNote String?  @map("footer_note")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([shopId], map: "idx_shop_settings_shop")
+  @@map("shop_settings")
+}
+
+model Order {
+  id               String         @id @default(uuid())
+  shopId           String         @map("shop_id")
+  orderNumber      String         @map("order_number")
+  customerId       String?        @map("customer_id")
+  totalAmount      Decimal        @map("total_amount")
+  paidAmount       Decimal        @default(0) @map("paid_amount")
+  remainingBalance Decimal        @default(0) @map("remaining_balance")
+  taxAmount        Decimal?       @default(0) @map("tax_amount")
+  discountAmount   Decimal?       @default(0) @map("discount_amount")
+  priceAdjustment  Decimal        @default(0) @map("price_adjustment")
+  commissionRate   Decimal?       @map("commission_rate")
+  commissionAmount Decimal        @default(0) @map("commission_amount")
+  status           String?        @default("pending")
+  orderDate        DateTime?      @default(now()) @map("order_date")
+  createdAt        DateTime?      @default(now()) @map("created_at")
+  updatedAt        DateTime?      @default(now()) @updatedAt @map("updated_at")
+  items            OrderItem[]
+  payments         OrderPayment[]
+  customer         Customer?      @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop             Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, orderNumber], map: "uq_orders_shop_order_number")
+  @@unique([id, shopId], map: "uq_orders_id_shop")
+  @@index([shopId], map: "idx_orders_shop")
+  @@index([customerId], map: "idx_orders_cuetomer")
+  @@index([orderDate], map: "idx_orders_date")
+  @@index([orderNumber], map: "idx_orders_order_number")
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String    @id @default(uuid())
+  shopId        String    @map("shop_id")
+  orderId       String    @map("order_id")
+  productId     String    @map("product_id")
+  quantity      Int
+  unitPrice     Decimal   @map("unit_price")
+  baseUnitPrice Decimal?  @map("base_unit_price")
+  priceAdjustment Decimal @default(0) @map("price_adjustment")
+  purchasePrice Decimal   @default(0) @map("purchase_price")
+  profitAmount  Decimal   @default(0) @map("profit_amount")
+  totalPrice    Decimal   @map("total_price")
+  createdAt     DateTime? @default(now()) @map("created_at")
+  order         Order     @relation(fields: [orderId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  product       Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_order_items_id_shop")
+  @@index([shopId], map: "idx_order_items_shop")
+  @@index([orderId], map: "idx_order_items_order")
+  @@index([productId], map: "idx_order_items_product")
+  @@map("order_items")
+}
+
+model OrderPayment {
+  id                String           @id @default(uuid())
+  shopId            String           @map("shop_id")
+  orderId           String           @map("order_id")
+  customerPaymentId String?          @map("customer_payment_id")
+  amount            Decimal
+  paymentMethod     String           @default("Cash") @map("payment_method")
+  paidAt            DateTime         @default(now()) @map("paid_at")
+  notes             String?
+  customerPayment   CustomerPayment? @relation(fields: [customerPaymentId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  order             Order            @relation(fields: [orderId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop              Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_order_payments_id_shop")
+  @@index([shopId], map: "idx_order_payments_shop")
+  @@index([orderId], map: "idx_order_payments_order")
+  @@index([customerPaymentId], map: "idx_order_payments_customer_payment")
+  @@map("order_payments")
+}
+
+model CustomerPayment {
+  id            String         @id @default(uuid())
+  shopId        String         @map("shop_id")
+  customerId    String         @map("customer_id")
+  amount        Decimal
+  paymentMethod String         @default("Cash") @map("payment_method")
+  notes         String?
+  receivedAt    DateTime       @default(now()) @map("received_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  customer      Customer       @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  orderPayments OrderPayment[]
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_customer_payments_id_shop")
+  @@index([customerId, receivedAt], map: "idx_customer_payments_customer_date")
+  @@index([shopId], map: "idx_customer_payments_shop")
+  @@map("customer_payments")
+}
+
+model Purchase {
+  id             String         @id @default(uuid())
+  shopId         String         @map("shop_id")
+  purchaseNumber String         @map("purchase_number")
+  supplierId     String?        @map("supplier_id")
+  totalAmount    Decimal        @map("total_amount")
+  status         String?        @default("pending")
+  purchaseDate   DateTime?      @default(now()) @map("purchase_date")
+  createdAt      DateTime?      @default(now()) @map("created_at")
+  updatedAt      DateTime?      @default(now()) @updatedAt @map("updated_at")
+  items          PurchaseItem[]
+  supplier       Supplier?      @relation(fields: [supplierId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop           Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([shopId, purchaseNumber], map: "uq_purchases_shop_purchase_number")
+  @@unique([id, shopId], map: "uq_purchases_id_shop")
+  @@index([shopId], map: "idx_purchases_shop")
+  @@index([purchaseNumber], map: "idx_purchases_purchase_number")
+  @@index([supplierId], map: "idx_purchases_supplier")
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id           String    @id @default(uuid())
+  shopId       String    @map("shop_id")
+  purchaseId   String    @map("purchase_id")
+  productId    String    @map("product_id")
+  quantity     Int
+  unitPrice    Decimal   @map("unit_price")
+  sellingPrice Decimal?  @map("selling_price")
+  totalPrice   Decimal   @map("total_price")
+  createdAt    DateTime? @default(now()) @map("created_at")
+  product      Product   @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  purchase     Purchase  @relation(fields: [purchaseId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_purchase_items_id_shop")
+  @@index([shopId], map: "idx_purchase_items_shop")
+  @@index([productId], map: "idx_purchase_items_product")
+  @@index([purchaseId], map: "idx_purchase_items_purchase")
+  @@map("purchase_items")
+}
+
+model QarzLoan {
+  id              String        @id @default(uuid())
+  shopId          String        @map("shop_id")
+  customerId      String?       @map("customer_id")
+  personName      String        @map("person_name")
+  principalAmount Decimal       @map("principal_amount")
+  interestRate    Decimal       @default(0) @map("interest_rate")
+  interestAmount  Decimal       @default(0) @map("interest_amount")
+  totalAmount     Decimal       @map("total_amount")
+  paidAmount      Decimal       @default(0) @map("paid_amount")
+  remainingAmount Decimal       @map("remaining_amount")
+  notes           String?
+  loanDate        DateTime      @default(now()) @map("loan_date")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at")
+  customer        Customer?     @relation(fields: [customerId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  payments        QarzPayment[]
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_qarz_loans_id_shop")
+  @@index([shopId], map: "idx_qarz_loans_shop")
+  @@index([customerId], map: "idx_qarz_loans_customer")
+  @@index([loanDate], map: "idx_qarz_loans_date")
+  @@map("qarz_loans")
+}
+
+model QarzPayment {
+  id     String   @id @default(uuid())
+  shopId String   @map("shop_id")
+  loanId String   @map("loan_id")
+  amount Decimal
+  paidAt DateTime @default(now()) @map("paid_at")
+  notes  String?
+  loan   QarzLoan @relation(fields: [loanId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop   Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_qarz_payments_id_shop")
+  @@index([shopId], map: "idx_qarz_payments_shop")
+  @@index([loanId], map: "idx_qarz_payments_loan")
+  @@map("qarz_payments")
+}
+
+model InterestTier {
+  id           String   @id @default(uuid())
+  shopId       String   @map("shop_id")
+  minAmount    Decimal  @map("min_amount")
+  maxAmount    Decimal? @map("max_amount")
+  interestRate Decimal  @map("interest_rate")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([minAmount], map: "idx_interest_tiers_min_amount")
+  @@index([shopId], map: "idx_interest_tiers_shop")
+  @@map("interest_tiers")
+}
+
+model InventoryTransaction {
+  id              String     @id @default(uuid())
+  shopId          String     @map("shop_id")
+  productId       String     @map("product_id")
+  warehouseId     String?    @map("warehouse_id")
+  quantity        Int
+  transactionType String     @map("transaction_type")
+  referenceId     String?    @map("reference_id")
+  referenceType   String?    @map("reference_type")
+  notes           String?
+  reason          String?
+  createdAt       DateTime?  @default(now()) @map("created_at")
+  product         Product    @relation(fields: [productId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  warehouse       Warehouse? @relation(fields: [warehouseId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop            Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_inventory_transactions_id_shop")
+  @@index([shopId], map: "idx_inventory_transactions_shop")
+  @@index([productId], map: "idx_inventory_product")
+  @@index([referenceType, referenceId], map: "idx_inventory_reference")
+  @@index([transactionType], map: "idx_inventory_type")
+  @@index([warehouseId], map: "idx_inventory_warehouse")
+  @@map("inventory_transactions")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  shopId    String    @map("shop_id")
+  userId    String    @map("user_id")
+  title     String
+  message   String
+  type      String
+  isRead    Boolean?  @default(false) @map("is_read")
+  link      String?
+  createdAt DateTime? @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId, shopId], references: [id, shopId], onDelete: Cascade, onUpdate: NoAction)
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_notifications_id_shop")
+  @@index([isRead], map: "idx_notifications_read")
+  @@index([userId], map: "idx_notifications_user")
+  @@index([shopId], map: "idx_notifications_shop")
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  shopId     String    @map("shop_id")
+  userId     String?   @map("user_id")
+  action     String
+  entityType String    @map("entity_type")
+  entityId   String?   @map("entity_id")
+  oldData    Json?     @map("old_data")
+  newData    Json?     @map("new_data")
+  ipAddress  String?   @map("ip_address")
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime? @default(now()) @map("created_at")
+  user       User?     @relation(fields: [userId, shopId], references: [id, shopId], onDelete: NoAction, onUpdate: NoAction)
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id, shopId], map: "uq_audit_logs_id_shop")
+  @@index([shopId], map: "idx_audit_logs_shop")
+  @@index([action], map: "idx_audit_action")
+  @@index([createdAt], map: "idx_audit_created")
+  @@index([entityType, entityId], map: "idx_audit_entity")
+  @@index([userId], map: "idx_audit_user")
+  @@map("audit_logs")
+}

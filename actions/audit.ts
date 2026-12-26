@@ -7,9 +7,9 @@ import { paginateQuery } from "@/lib/pagination";
 
 export async function getAuditLogs(entityType?: string, action?: string) {
     try {
-        await requirePermission("audit.view");
+        const { shopId } = await requirePermission("audit.view");
 
-        const where: Prisma.AuditLogWhereInput = {};
+        const where: Prisma.AuditLogWhereInput = { shopId };
         if (entityType && entityType !== "all") where.entityType = entityType;
         if (action && action !== "all") {
             where.action = { contains: action };
@@ -44,12 +44,13 @@ export async function getAuditLogsPage(input: {
     action?: string;
 }) {
     try {
-        await requirePermission("audit.view");
+        const { shopId } = await requirePermission("audit.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const entityType = input.entityType && input.entityType !== "all" ? input.entityType : undefined;
         const action = input.action && input.action !== "all" ? input.action : undefined;
         const where: Prisma.AuditLogWhereInput = {
+            shopId,
             ...(entityType ? { entityType } : {}),
             ...(action ? { action: { contains: action } } : {}),
             ...(search

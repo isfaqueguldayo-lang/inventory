@@ -16,9 +16,10 @@ const supplierSchema = z.object({
 
 export async function getSuppliers() {
     try {
-        await requirePermission("suppliers.view");
+        const { shopId } = await requirePermission("suppliers.view");
 
         const suppliers = await prisma.supplier.findMany({
+            where: { shopId },
             include: {
                 _count: {
                     select: { products: true, purchases: true },
@@ -38,11 +39,12 @@ export async function getSuppliers() {
 
 export async function getSuppliersPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("suppliers.view");
+        const { shopId } = await requirePermission("suppliers.view");
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
             ? {
+                shopId,
                 OR: [
                     { name: { contains: search } },
                     { company: { contains: search } },
@@ -50,7 +52,7 @@ export async function getSuppliersPage(input: { page: number; search?: string })
                     { phone: { contains: search } },
                 ],
             }
-            : {};
+            : { shopId };
         const pageResult = await paginateQuery({
             page: input.page,
             pageSize,
@@ -80,10 +82,10 @@ export async function getSuppliersPage(input: { page: number; search?: string })
 
 export async function getSupplier(id: string) {
     try {
-        await requirePermission("suppliers.view");
+        const { shopId } = await requirePermission("suppliers.view");
 
         const supplier = await prisma.supplier.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             include: {
                 products: true,
                 purchases: true,
@@ -131,12 +133,12 @@ export async function updateSupplier(
     data: z.infer<typeof supplierSchema>
 ) {
     try {
-        await requirePermission("suppliers.manage");
+        const { shopId } = await requirePermission("suppliers.manage");
 
         const validated = supplierSchema.parse(data);
 
         const supplier = await prisma.supplier.update({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             data: {
                 name: validated.name,
                 email: validated.email || null,
@@ -156,15 +158,15 @@ export async function updateSupplier(
 
 export async function deleteSupplier(id: string) {
     try {
-        await requirePermission("suppliers.manage");
+        const { shopId } = await requirePermission("suppliers.manage");
 
         // Check if supplier has products or purchases
         const products = await prisma.product.count({
-            where: { supplierId: id },
+            where: { supplierId: id, shopId },
         });
 
         const purchases = await prisma.purchase.count({
-            where: { supplierId: id },
+            where: { supplierId: id, shopId },
         });
 
         if (products > 0 || purchases > 0) {
@@ -172,7 +174,7 @@ export async function deleteSupplier(id: string) {
         }
 
         await prisma.supplier.delete({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
         });
 
         revalidatePath("/dashboard/suppliers");

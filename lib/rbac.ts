@@ -60,7 +60,7 @@ export async function requireRole(minRole: RoleName = "Staff"): Promise<AuthedUs
         authed = cached.user;
     } else {
         const user = await prisma.user.findUnique({
-            where: { id: session.user.id },
+            where: { id: session.user.id, shopId },
             include: { role: true },
         });
 

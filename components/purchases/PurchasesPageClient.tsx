@@ -36,6 +36,7 @@ interface PurchaseRecord {
     id: string;
     purchaseNumber: string;
     supplierId: string | null;
+    supplierName: string | null;
     totalAmount: number;
     status: string | null;
     purchaseDate: Date | null;
@@ -120,7 +121,7 @@ export function PurchasesPageClient({ purchases, page, pageCount, totalCount, se
             </head><body>
             <h1>Purchase Order</h1>
             <p><b>Purchase #:</b> ${purchase.purchaseNumber}</p>
-            <p><b>Supplier:</b> ${purchase.supplier?.name || "-"}</p>
+            <p><b>Supplier:</b> ${purchase.supplier?.name || purchase.supplierName || "-"}</p>
             <p><b>Date:</b> ${purchase.purchaseDate ? new Date(purchase.purchaseDate).toLocaleDateString() : "-"}</p>
             <table><thead><tr><th>Product</th><th>Quantity</th><th>Buy Price</th><th>Selling Price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
             <h3>Total: Rs ${Number(purchase.totalAmount).toFixed(2)}</h3>
@@ -171,7 +172,7 @@ export function PurchasesPageClient({ purchases, page, pageCount, totalCount, se
                             <div className="min-w-0">
                                 <p className="font-semibold text-sm truncate">{purchase.purchaseNumber}</p>
                                 <p className="text-xs text-gray-500">
-                                    {purchase.supplier?.name || "-"} • {purchase.purchaseDate ? new Date(purchase.purchaseDate).toLocaleDateString() : "-"}
+                                    {purchase.supplier?.name || purchase.supplierName || "-"} • {purchase.purchaseDate ? new Date(purchase.purchaseDate).toLocaleDateString() : "-"}
                                 </p>
                             </div>
                             <Badge variant={getStatusColor(purchase.status ?? "pending")} className="shrink-0">
@@ -222,7 +223,7 @@ export function PurchasesPageClient({ purchases, page, pageCount, totalCount, se
                         {purchases.map((purchase) => (
                             <TableRow key={purchase.id}>
                                 <TableCell className="font-medium">{purchase.purchaseNumber}</TableCell>
-                                <TableCell>{purchase.supplier?.name || "-"}</TableCell>
+                                <TableCell>{purchase.supplier?.name || purchase.supplierName || "-"}</TableCell>
                                 <TableCell>
                                     {purchase.purchaseDate ? new Date(purchase.purchaseDate).toLocaleDateString() : "-"}
                                 </TableCell>
@@ -336,7 +337,7 @@ export function PurchasesPageClient({ purchases, page, pageCount, totalCount, se
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-500">Supplier</p>
-                                    <p className="font-medium">{selectedPurchase.supplier?.name || "-"}</p>
+                                    <p className="font-medium">{selectedPurchase.supplier?.name || selectedPurchase.supplierName || "-"}</p>
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-500">Date</p>

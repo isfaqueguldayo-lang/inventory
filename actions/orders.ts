@@ -16,7 +16,9 @@ import { getWalkInCustomerKey, getWalkInCustomerUpsertArgs } from "@/lib/walk-in
 
 const orderItemSchema = z.object({
     productId: z.string(),
-    quantity: z.number().int().min(1),
+    quantity: z.number()
+        .positive()
+        .refine((quantity) => Number(quantity.toFixed(3)) === quantity, "Quantity supports up to 3 decimal places"),
     unitPrice: z.number().min(0).max(99_999_999.99).optional(),
 });
 
@@ -38,6 +40,7 @@ const orderSchema = z.object({
 class UserError extends Error {}
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const round3 = (n: number) => Math.round(n * 1_000) / 1_000;
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
@@ -69,17 +72,20 @@ type SerializedOrder = Omit<
     commissionAmount: number;
     items: Array<Omit<
         OrderDetailItem,
-        "unitPrice" | "baseUnitPrice" | "priceAdjustment" | "purchasePrice" | "totalPrice" | "profitAmount" | "product"
+        "quantity" | "unitPrice" | "baseUnitPrice" | "priceAdjustment" | "purchasePrice" | "totalPrice" | "profitAmount" | "product"
     > & {
+        quantity: number;
         unitPrice: number;
         baseUnitPrice: number | null;
         priceAdjustment: number;
         purchasePrice: number;
         totalPrice: number;
         profitAmount: number;
-        product: (Omit<NonNullable<OrderDetailItem["product"]>, "purchasePrice" | "sellingPrice"> & {
+        product: (Omit<NonNullable<OrderDetailItem["product"]>, "purchasePrice" | "sellingPrice" | "stockQuantity" | "minimumStock"> & {
             purchasePrice: number;
             sellingPrice: number;
+            stockQuantity: number;
+            minimumStock: number;
         }) | null;
     }>;
 };
@@ -122,6 +128,7 @@ function serializeOrder(order: OrderWithDetails): SerializedOrder {
         ...serializeOrderAmounts(order),
         items: order.items.map((item) => ({
             ...item,
+            quantity: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
             baseUnitPrice: item.baseUnitPrice === null ? null : Number(item.baseUnitPrice),
             priceAdjustment: Number(item.priceAdjustment),
@@ -133,6 +140,8 @@ function serializeOrder(order: OrderWithDetails): SerializedOrder {
                     ...item.product,
                     purchasePrice: Number(item.product.purchasePrice),
                     sellingPrice: Number(item.product.sellingPrice),
+                    stockQuantity: Number(item.product.stockQuantity ?? 0),
+                    minimumStock: Number(item.product.minimumStock ?? 0),
                 }
                 : item.product,
         })),
@@ -141,9 +150,10 @@ function serializeOrder(order: OrderWithDetails): SerializedOrder {
 
 export async function getOrders() {
     try {
-        await requirePermission("orders.view");
+        const { shopId } = await requirePermission("orders.view");
 
         const orders = await prisma.order.findMany({
+            where: { shopId },
             include: {
                 customer: true,
                 items: {
@@ -167,18 +177,19 @@ export async function getOrders() {
 
 export async function getOrdersPage(input: { page: number; search?: string }) {
     try {
-        await requirePermission("orders.view");
+        const { shopId } = await requirePermission("orders.view");
 
         const pageSize = 20;
         const search = typeof input.search === "string" ? input.search.trim().slice(0, 100) : "";
         const where = search
             ? {
+                shopId,
                 OR: [
                     { orderNumber: { contains: search } },
                     { customer: { is: { name: { contains: search } } } },
                 ],
             }
-            : {};
+            : { shopId };
 
         const pageResult = await paginateQuery({
             page: input.page,
@@ -243,6 +254,7 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
                 status: order.status ?? "pending",
                 items: order.items.map((item) => ({
                     ...item,
+                    quantity: Number(item.quantity),
                     unitPrice: Number(item.unitPrice),
                     baseUnitPrice: item.baseUnitPrice === null ? null : Number(item.baseUnitPrice),
                     priceAdjustment: Number(item.priceAdjustment),
@@ -268,10 +280,10 @@ export async function getOrdersPage(input: { page: number; search?: string }) {
 
 export async function getOrder(id: string) {
     try {
-        await requirePermission("orders.view");
+        const { shopId } = await requirePermission("orders.view");
 
         const order = await prisma.order.findUnique({
-            where: { id },
+            where: { id_shopId: { id, shopId } },
             include: {
                 customer: true,
                 items: {
@@ -306,7 +318,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
             prisma.$transaction(async (tx) => {
                 const walkInCustomer = await tx.customer.upsert(getWalkInCustomerUpsertArgs(user.shopId));
                 const products = await tx.product.findMany({
-                    where: { id: { in: productIds } },
+                    where: { id: { in: productIds }, shopId: user.shopId },
                 });
                 const productMap = new Map(products.map((p) => [p.id, p]));
 
@@ -327,16 +339,16 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                         throw new UserError(`Product ${product.name} is inactive`);
                     }
                     const baseUnitPrice = round2(Number(product.sellingPrice));
-                    const unitPrice = round2(item.unitPrice ?? baseUnitPrice);
+                    const unitPrice = baseUnitPrice;
                     const key = `${product.id}:${unitPrice.toFixed(2)}`;
                     const existing = groupedLines.get(key);
                     if (existing) {
-                        existing.quantity += item.quantity;
+                        existing.quantity = round3(existing.quantity + item.quantity);
                     } else {
                         groupedLines.set(key, {
                             productId: product.id,
                             name: product.name,
-                            quantity: item.quantity,
+                            quantity: Number(item.quantity),
                             unitPrice,
                             baseUnitPrice,
                             purchasePrice: Number(product.purchasePrice),
@@ -358,6 +370,11 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
 
                 if (discountAmount > subtotal) {
                     throw new UserError("Discount cannot be more than the order subtotal");
+                }
+                if (user.role === "Staff" && discountAmount > round2(subtotal * 0.05)) {
+                    throw new UserError(
+                        `Staff discount cannot exceed 5% of the subtotal (Rs. ${round2(subtotal * 0.05).toFixed(2)}).`
+                    );
                 }
 
                 // Total is computed here, never taken from the browser.
@@ -453,7 +470,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                 for (const line of lines) {
                     totalQuantities.set(
                         line.productId,
-                        (totalQuantities.get(line.productId) ?? 0) + line.quantity
+                        round3((totalQuantities.get(line.productId) ?? 0) + line.quantity)
                     );
                 }
                 for (const [productId, quantity] of totalQuantities) {
@@ -474,7 +491,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                             productId,
                             quantity,
                             product.warehouseId,
-                            product.stockQuantity ?? 0
+                            Number(product.stockQuantity ?? 0)
                         );
                     } catch (error) {
                         if (error instanceof WarehouseStockError) {
@@ -516,7 +533,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
                             staffName: user.name,
                             productName: item.product?.name ?? "Unknown product",
                             soldUnitPrice,
-                            quantity: item.quantity,
+                            quantity: Number(item.quantity),
                             priceAdjustment: adjustment,
                             priceAdjustmentLabel: `${adjustment > 0 ? "+" : "-"}Rs. ${Math.abs(adjustment).toFixed(2)}`,
                         },
@@ -551,7 +568,7 @@ export async function createOrder(data: z.infer<typeof orderSchema>) {
         } catch (err) {
             if (!isTransientDbError(err)) throw err;
             const existing = await prisma.order.findFirst({
-                where: { orderNumber },
+                where: { orderNumber, shopId: user.shopId },
                 include: { customer: true, items: { include: { product: true } } },
             });
             if (existing) {
@@ -602,7 +619,9 @@ export async function recordOrderPayment(
         if (paymentAmount <= 0) throw new UserError("Payment must be greater than zero");
 
         const customerId = await prisma.$transaction(async (tx) => {
-            const order = await tx.order.findUnique({ where: { id: orderId } });
+            const order = await tx.order.findUnique({
+                where: { id_shopId: { id: orderId, shopId: user.shopId } },
+            });
             if (!order) throw new UserError("Order not found");
             if (order.status === "cancelled") {
                 throw new UserError("Cancelled orders cannot receive payments");
@@ -614,7 +633,7 @@ export async function recordOrderPayment(
             }
 
             const updated = await tx.order.updateMany({
-                where: { id: orderId, remainingBalance: order.remainingBalance },
+                where: { id: orderId, shopId: user.shopId, remainingBalance: order.remainingBalance },
                 data: {
                     paidAmount: { increment: paymentAmount },
                     remainingBalance: { decrement: paymentAmount },
@@ -689,7 +708,7 @@ export async function updateOrderStatus(id: string, status: string) {
 
         await prisma.$transaction(async (tx) => {
             const order = await tx.order.findUnique({
-                where: { id },
+                where: { id_shopId: { id, shopId: user.shopId } },
                 include: { items: true },
             });
             if (!order) {
@@ -706,7 +725,7 @@ export async function updateOrderStatus(id: string, status: string) {
 
             // Claim the transition atomically (fails if someone else moved it first)
             const claimed = await tx.order.updateMany({
-                where: { id, status: order.status },
+                where: { id, shopId: user.shopId, status: order.status },
                 data: { status },
             });
             if (claimed.count === 0) {
@@ -716,6 +735,7 @@ export async function updateOrderStatus(id: string, status: string) {
             if (status === "cancelled") {
                 const stockOuts = await tx.inventoryTransaction.findMany({
                     where: {
+                        shopId: user.shopId,
                         referenceId: order.id,
                         referenceType: "order",
                         transactionType: "stock_out",
@@ -734,20 +754,20 @@ export async function updateOrderStatus(id: string, status: string) {
                 }[] = [];
                 for (const item of order.items) {
                     const product = await tx.product.findUnique({
-                        where: { id: item.productId },
+                        where: { id_shopId: { id: item.productId, shopId: user.shopId } },
                         select: { stockQuantity: true, warehouseId: true },
                     });
                     if (!product) throw new UserError("A product on this order no longer exists");
                     const updated = await tx.product.updateMany({
-                        where: { id: item.productId, stockQuantity: product.stockQuantity },
-                        data: { stockQuantity: (product.stockQuantity ?? 0) + item.quantity },
+                        where: { id: item.productId, shopId: user.shopId, stockQuantity: product.stockQuantity },
+                        data: { stockQuantity: Number(product.stockQuantity ?? 0) + Number(item.quantity) },
                     });
                     if (updated.count !== 1) throw new UserError("Product stock changed. Refresh and retry.");
 
                     const itemMovements = stockOuts.filter((movement) => movement.productId === item.productId);
                     if (itemMovements.length > 0) {
                         for (const movement of itemMovements) {
-                            const quantityToReturn = Math.abs(movement.quantity);
+                            const quantityToReturn = Math.abs(Number(movement.quantity));
                             const warehouseId = movement.warehouseId ?? product.warehouseId;
                             await addWarehouseStock(tx, user.shopId, item.productId, warehouseId, quantityToReturn);
                             stockReturns.push({
@@ -762,12 +782,12 @@ export async function updateOrderStatus(id: string, status: string) {
                             });
                         }
                     } else {
-                        await addWarehouseStock(tx, user.shopId, item.productId, product.warehouseId, item.quantity);
+                        await addWarehouseStock(tx, user.shopId, item.productId, product.warehouseId, Number(item.quantity));
                         stockReturns.push({
                             shopId: user.shopId,
                             productId: item.productId,
                             warehouseId: product.warehouseId,
-                            quantity: item.quantity,
+                            quantity: Number(item.quantity),
                             transactionType: "stock_in",
                             referenceId: order.id,
                             referenceType: "order_cancel",
@@ -789,7 +809,9 @@ export async function updateOrderStatus(id: string, status: string) {
             });
         }, TX_OPTIONS);
 
-        const updated = await prisma.order.findUniqueOrThrow({ where: { id } });
+        const updated = await prisma.order.findUniqueOrThrow({
+            where: { id_shopId: { id, shopId: user.shopId } },
+        });
 
         revalidatePath("/dashboard/orders");
         revalidatePath("/dashboard/products");
